@@ -256,7 +256,9 @@ export default function SurahReaderScreen() {
     }, ms);
   }, []);
 
-  const didFinishHandledRef = useRef<boolean>(false);
+  const activePlaybackTokenRef = useRef<number>(0);
+  const handledFinishForTokenRef = useRef<number>(-1);
+  const isAdvancingRef = useRef<boolean>(false);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const repeatVerseRef = useRef<boolean>(repeatVerse);
   repeatVerseRef.current = repeatVerse;
@@ -572,8 +574,9 @@ export default function SurahReaderScreen() {
         autoAdvanceTimerRef.current = null;
       }
 
-      const requestId = ++audioRequestIdRef.current;
-      didFinishHandledRef.current = false;
+      const requestId = ++activePlaybackTokenRef.current;
+      audioRequestIdRef.current = requestId;
+      isAdvancingRef.current = true;
       setPlayerVisible(true);
       setPlayingBismillahForSurah(nextSurahId);
       setPlayingSurahId(nextSurahId);
@@ -600,6 +603,7 @@ export default function SurahReaderScreen() {
       const playableUri = await getPlayableAudioUri(remoteUri);
       if (requestId !== audioRequestIdRef.current) return;
 
+      player.pause();
       player.replace({ uri: playableUri });
       player.setPlaybackRate(playbackSpeedRef.current);
       player.play();
@@ -626,8 +630,9 @@ export default function SurahReaderScreen() {
         autoAdvanceTimerRef.current = null;
       }
 
-      const requestId = ++audioRequestIdRef.current;
-      didFinishHandledRef.current = false;
+      const requestId = ++activePlaybackTokenRef.current;
+      audioRequestIdRef.current = requestId;
+      isAdvancingRef.current = shouldPlay;
       setPlayingBismillahForSurah(null);
       setPlayerVisible(true);
       setPlayingSurahId(targetSurahId);
@@ -687,6 +692,7 @@ export default function SurahReaderScreen() {
       const playableUri = await getPlayableAudioUri(remoteUri);
       if (requestId !== audioRequestIdRef.current) return;
 
+      player.pause();
       player.replace({ uri: playableUri });
       player.setPlaybackRate(playbackSpeedRef.current);
       if (shouldPlay) {
@@ -696,14 +702,24 @@ export default function SurahReaderScreen() {
     [lockJumpFor, progressAnim, player]
   );
 
+  // Reset advancing guard only once the new track is loaded and actively playing
+  useEffect(() => {
+    if (status.isLoaded && status.playing) {
+      isAdvancingRef.current = false;
+    }
+  }, [status.isLoaded, status.playing]);
+
   // Auto-advance (with 120ms breathing pause + Surah-to-Surah progression) or repeat
   useEffect(() => {
-    if (!status.didJustFinish) {
-      didFinishHandledRef.current = false;
+    if (!status.didJustFinish || !playerVisible || isAdvancingRef.current) {
       return;
     }
-    if (!playerVisible || didFinishHandledRef.current) return;
-    didFinishHandledRef.current = true;
+    const currentToken = activePlaybackTokenRef.current;
+    if (handledFinishForTokenRef.current === currentToken) {
+      return;
+    }
+    handledFinishForTokenRef.current = currentToken;
+    isAdvancingRef.current = true;
 
     if (playingBismillahForSurah !== null) {
       const targetSurahId = playingBismillahForSurah;
@@ -716,6 +732,7 @@ export default function SurahReaderScreen() {
     }
 
     if (repeatVerseRef.current) {
+      activePlaybackTokenRef.current += 1;
       player.seekTo(0);
       player.setPlaybackRate(playbackSpeedRef.current);
       player.play();
@@ -723,12 +740,16 @@ export default function SurahReaderScreen() {
     }
 
     const targetSurah = getSurahById(playingSurahId);
-    if (!targetSurah) return;
+    if (!targetSurah) {
+      isAdvancingRef.current = false;
+      return;
+    }
 
     if (playingVerse < targetSurah.verses_count) {
+      const nextVerse = playingVerse + 1;
       autoAdvanceTimerRef.current = setTimeout(() => {
         autoAdvanceTimerRef.current = null;
-        playVerse(playingSurahId, playingVerse + 1, true);
+        playVerse(playingSurahId, nextVerse, true);
       }, 120);
     } else if (playingSurahId < 114) {
       const nextSurahId = playingSurahId + 1;
@@ -742,6 +763,7 @@ export default function SurahReaderScreen() {
       }, 120);
     } else {
       // Finished Surah 114 (An-Nas) -> reset cleanly to idle
+      isAdvancingRef.current = false;
       player.pause();
       setPlayerVisible(false);
     }
@@ -968,7 +990,10 @@ export default function SurahReaderScreen() {
       clearTimeout(autoAdvanceTimerRef.current);
       autoAdvanceTimerRef.current = null;
     }
-    audioRequestIdRef.current += 1;
+    const nextToken = activePlaybackTokenRef.current + 1;
+    activePlaybackTokenRef.current = nextToken;
+    audioRequestIdRef.current = nextToken;
+    isAdvancingRef.current = false;
     setPlayingBismillahForSurah(null);
     player.pause();
     revokeActiveAudioObjectUrl();
