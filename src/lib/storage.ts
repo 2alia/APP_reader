@@ -32,7 +32,7 @@ const KEYS = {
   BOOKMARKS: '@quran_bookmarks',
 } as const;
 
-export type AudioLanguageMode = 'arabic' | 'both';
+export type AudioLanguageMode = 'arabic' | 'english' | 'urdu';
 
 export const NORMAL_FONT_SIZE = 34;
 export const ZOOMED_FONT_SIZE = 42;
@@ -132,13 +132,15 @@ export async function loadReaderSettings(): Promise<ReaderSettings> {
       : 1;
     const rawLang = map[KEYS.AUDIO_LANGUAGE_MODE];
     const audioLanguageMode: AudioLanguageMode =
-      rawLang === 'both'
-        ? 'both'
-        : rawLang === 'arabic' || rawLang === 'english'
-          ? 'arabic'
-          : map[KEYS.PLAY_ENGLISH_TRANSLATION] === 'true'
-            ? 'both'
-            : 'arabic';
+      rawLang === 'urdu'
+        ? 'urdu'
+        : rawLang === 'english' || rawLang === 'both'
+          ? 'english'
+          : rawLang === 'arabic'
+            ? 'arabic'
+            : map[KEYS.PLAY_ENGLISH_TRANSLATION] === 'true'
+              ? 'english'
+              : 'arabic';
 
     return {
       scriptMode,

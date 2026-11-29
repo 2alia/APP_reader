@@ -40,7 +40,7 @@ import {
 } from '@/constants/reciters';
 import { cleanTranslationText } from '@/utils/cleanTranslation';
 import {
-  getEnglishTranslationAudioUrl,
+  getTranslationAudioUrl,
   getVerseAudioUrl,
   resolveBismillahAudioUrl,
   unlockWebAudio,
@@ -708,15 +708,20 @@ export default function SurahReaderScreen() {
     [lockJumpFor, progressAnim, player]
   );
 
-  const playEnglishTranslationForVerse = useCallback(
-    (targetSurahId: number, targetVerseNumber: number) => {
+  const playTranslationForVerse = useCallback(
+    (
+      mode: 'english' | 'urdu',
+      targetSurahId: number,
+      targetVerseNumber: number
+    ) => {
       const requestId = ++activePlaybackTokenRef.current;
       audioRequestIdRef.current = requestId;
       isAdvancingRef.current = true;
       playbackPhaseRef.current = 'translation';
       setPlaybackPhase('translation');
 
-      const uri = getEnglishTranslationAudioUrl(
+      const uri = getTranslationAudioUrl(
+        mode,
         targetSurahId,
         targetVerseNumber
       );
@@ -735,7 +740,7 @@ export default function SurahReaderScreen() {
     }
   }, [status.isLoaded, status.playing]);
 
-  // Auto-advance (with 120ms breathing pause + optional English translation + Surah-to-Surah progression) or repeat
+  // Auto-advance (with 120ms breathing pause + optional English/Urdu translation + Surah-to-Surah progression) or repeat
   useEffect(() => {
     if (!status.didJustFinish || !playerVisible || isAdvancingRef.current) {
       return;
@@ -757,13 +762,14 @@ export default function SurahReaderScreen() {
       return;
     }
 
+    const activeLangMode = audioLanguageModeRef.current;
     if (
-      audioLanguageModeRef.current === 'both' &&
+      (activeLangMode === 'english' || activeLangMode === 'urdu') &&
       playbackPhaseRef.current === 'arabic'
     ) {
       autoAdvanceTimerRef.current = setTimeout(() => {
         autoAdvanceTimerRef.current = null;
-        playEnglishTranslationForVerse(playingSurahId, playingVerse);
+        playTranslationForVerse(activeLangMode, playingSurahId, playingVerse);
       }, 120);
       return;
     }
@@ -815,7 +821,7 @@ export default function SurahReaderScreen() {
     player,
     playVerse,
     playBismillahPreRoll,
-    playEnglishTranslationForVerse,
+    playTranslationForVerse,
   ]);
 
   const handleTogglePlayPause = useCallback(() => {
@@ -2407,7 +2413,9 @@ export default function SurahReaderScreen() {
                   {playingBismillahForSurah !== null
                     ? '• Bismillah'
                     : playbackPhase === 'translation'
-                      ? `${playingSurahId}:${playingVerse} • English`
+                      ? `${playingSurahId}:${playingVerse} • ${
+                          audioLanguageMode === 'urdu' ? 'Urdu' : 'English'
+                        }`
                       : `${playingSurahId}:${playingVerse}`}
                 </Text>
                 <Text
@@ -2418,7 +2426,9 @@ export default function SurahReaderScreen() {
                   ]}
                 >
                   {playbackPhase === 'translation'
-                    ? 'Ibrahim Walk • Sahih International'
+                    ? audioLanguageMode === 'urdu'
+                      ? 'Urdu • Shamshad Ali Khan'
+                      : 'Ibrahim Walk • Sahih International'
                     : getReciterById(reciterId).name}
                 </Text>
               </View>

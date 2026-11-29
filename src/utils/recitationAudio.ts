@@ -52,11 +52,22 @@ export function resolveBismillahAudioUrl(reciterId: string): string {
   return getVerseAudioUrl(reciterId, 1, 1);
 }
 
-export function getEnglishTranslationAudioUrl(
+export function getTranslationAudioUrl(
+  mode: 'english' | 'urdu',
   surahId: number,
   ayahNumber: number
 ): string {
   const paddedSurah = String(surahId).padStart(3, '0');
   const paddedAya = String(ayahNumber).padStart(3, '0');
+  if (mode === 'urdu') {
+    return `https://everyayah.com/data/translations/urdu_shamshad_ali_khan_46kbps/${paddedSurah}${paddedAya}.mp3`;
+  }
   return `https://everyayah.com/data/English/Sahih_Intnl_Ibrahim_Walk_192kbps/${paddedSurah}${paddedAya}.mp3`;
+}
+
+export function getEnglishTranslationAudioUrl(
+  surahId: number,
+  ayahNumber: number
+): string {
+  return getTranslationAudioUrl('english', surahId, ayahNumber);
 }

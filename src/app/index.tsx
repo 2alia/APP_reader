@@ -17,6 +17,7 @@ import { type PlaybackSpeed } from '@/constants/reciters';
 import { READER_THEMES } from '@/constants/readerThemes';
 import { ALL_SURAHS } from '@/data/quran';
 import {
+  type AudioLanguageMode,
   DEFAULT_SETTINGS,
   loadBookmarks,
   loadLastRead,
@@ -136,7 +137,7 @@ export default function SurahIndexScreen() {
   }, []);
 
   const handleAudioLanguageModeChange = useCallback(
-    (mode: 'arabic' | 'both') => {
+    (mode: AudioLanguageMode) => {
       setSettings((prev) => ({ ...prev, audioLanguageMode: mode }));
       saveAudioLanguageMode(mode);
     },

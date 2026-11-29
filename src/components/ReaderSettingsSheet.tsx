@@ -742,7 +742,8 @@ export function ReaderSettingsSheet({
                   {(
                     [
                       { mode: 'arabic', label: 'Arabic Only' },
-                      { mode: 'both', label: 'Arabic + English' },
+                      { mode: 'english', label: 'Arabic + English' },
+                      { mode: 'urdu', label: 'Arabic + Urdu' },
                     ] as const
                   ).map((item) => {
                     const active = audioLanguageMode === item.mode;
@@ -771,6 +772,18 @@ export function ReaderSettingsSheet({
                     );
                   })}
                 </View>
+                {audioLanguageMode !== 'arabic' && (
+                  <Text
+                    style={[
+                      styles.switchSubtitle,
+                      { color: theme.textSecondary, marginTop: -4, paddingHorizontal: 4 },
+                    ]}
+                  >
+                    {audioLanguageMode === 'english'
+                      ? 'Sahih International • Ibrahim Walk'
+                      : 'Urdu • Shamshad Ali Khan'}
+                  </Text>
+                )}
 
                 <Text
                   style={[styles.sectionLabel, { color: theme.textSecondary }]}
