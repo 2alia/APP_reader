@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'quran-shell-v1';
+const SHELL_CACHE = 'quran-shell-v2';
 const BASE_PATH = '/APP_reader';
 
 const CORE_SHELL_URLS = [
@@ -18,14 +18,17 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key !== SHELL_CACHE)
-            .map((key) => caches.delete(key))
-        )
+    self.skipWaiting()
+      .then(() =>
+        caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys
+                .filter((key) => key !== SHELL_CACHE)
+                .map((key) => caches.delete(key))
+            )
+          )
       )
       .then(() => self.clients.claim())
   );
@@ -40,8 +43,13 @@ self.addEventListener('fetch', (event) => {
   // Never intercept external requests (e.g., everyayah.com MP3s)
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests: network-first with offline index.html fallback
-  if (request.mode === 'navigate') {
+  const isNavigation = request.mode === 'navigate';
+  const isCodeBundle =
+    url.pathname.includes('/_expo/') ||
+    /\.(?:html|js|css)(?:\?.*)?$/i.test(url.pathname);
+
+  // Network-first for HTML navigation and JS/CSS bundles so new deploys appear immediately
+  if (isNavigation || isCodeBundle) {
     event.respondWith(
       fetch(request)
         .then((response) => {
@@ -55,20 +63,22 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() =>
-          caches
-            .open(SHELL_CACHE)
-            .then(
-              (cache) =>
+          caches.open(SHELL_CACHE).then((cache) => {
+            if (isNavigation) {
+              return (
                 cache.match(request) ||
                 cache.match(`${BASE_PATH}/index.html`) ||
                 cache.match(`${BASE_PATH}/`)
-            )
+              );
+            }
+            return cache.match(request);
+          })
         )
     );
     return;
   }
 
-  // Static JS bundles, fonts (.ttf), images, and JSON assets: cache-first
+  // Static fonts (.ttf), icons, and images: cache-first
   event.respondWith(
     caches.open(SHELL_CACHE).then((cache) =>
       cache.match(request).then((cached) => {
