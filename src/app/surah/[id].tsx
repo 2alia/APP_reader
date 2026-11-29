@@ -39,11 +39,8 @@ import {
   type PlaybackSpeed,
 } from '@/constants/reciters';
 import {
-  getPlayableAudioUri,
-  isUrlKnownCachedSync,
+  getVerseAudioUrl,
   resolveBismillahAudioUrl,
-  resolveVerseAudioUrl,
-  revokeActiveAudioObjectUrl,
   unlockWebAudio,
 } from '@/utils/recitationAudio';
 import { READER_THEMES } from '@/constants/readerThemes';
@@ -566,7 +563,7 @@ export default function SurahReaderScreen() {
   }, []);
 
   const playBismillahPreRoll = useCallback(
-    async (nextSurahId: number) => {
+    (nextSurahId: number) => {
       const nextSurah = getSurahById(nextSurahId);
       if (!nextSurah) return;
 
@@ -600,23 +597,9 @@ export default function SurahReaderScreen() {
         setJumpToPageRequest({ pageNumber: firstPage, nonce: Date.now() });
       }
 
-      const remoteUri = resolveBismillahAudioUrl(reciterIdRef.current);
-      if (!isUrlKnownCachedSync(remoteUri) && Platform.OS === 'web') {
-        player.pause();
-        player.replace({ uri: remoteUri });
-        player.setPlaybackRate(playbackSpeedRef.current);
-        player.play();
-        return;
-      }
-
-      if (Platform.OS === 'web') {
-        player.play();
-      }
-      const playableUri = await getPlayableAudioUri(remoteUri);
-      if (requestId !== audioRequestIdRef.current) return;
-
+      const uri = resolveBismillahAudioUrl(reciterIdRef.current);
       player.pause();
-      player.replace({ uri: playableUri });
+      player.replace({ uri });
       player.setPlaybackRate(playbackSpeedRef.current);
       player.play();
     },
@@ -624,11 +607,7 @@ export default function SurahReaderScreen() {
   );
 
   const playVerse = useCallback(
-    async (
-      targetSurahId: number,
-      targetVerseNumber: number,
-      shouldPlay = true
-    ) => {
+    (targetSurahId: number, targetVerseNumber: number, shouldPlay = true) => {
       const targetSurah = getSurahById(targetSurahId);
       if (!targetSurah) return;
 
@@ -696,30 +675,13 @@ export default function SurahReaderScreen() {
         }
       }
 
-      const remoteUri = resolveVerseAudioUrl(
+      const uri = getVerseAudioUrl(
         reciterIdRef.current,
         targetSurahId,
         clampedVerse
       );
-
-      if (!isUrlKnownCachedSync(remoteUri) && Platform.OS === 'web') {
-        player.pause();
-        player.replace({ uri: remoteUri });
-        player.setPlaybackRate(playbackSpeedRef.current);
-        if (shouldPlay) {
-          player.play();
-        }
-        return;
-      }
-
-      if (Platform.OS === 'web' && shouldPlay) {
-        player.play();
-      }
-      const playableUri = await getPlayableAudioUri(remoteUri);
-      if (requestId !== audioRequestIdRef.current) return;
-
       player.pause();
-      player.replace({ uri: playableUri });
+      player.replace({ uri });
       player.setPlaybackRate(playbackSpeedRef.current);
       if (shouldPlay) {
         player.play();
@@ -1022,7 +984,6 @@ export default function SurahReaderScreen() {
     isAdvancingRef.current = false;
     setPlayingBismillahForSurah(null);
     player.pause();
-    revokeActiveAudioObjectUrl();
     setPlayerVisible(false);
   }, [player]);
 
@@ -2516,11 +2477,6 @@ export default function SurahReaderScreen() {
         onReciterChange={handleReciterChange}
         playbackSpeed={playbackSpeed}
         onPlaybackSpeedChange={handlePlaybackSpeedChange}
-        currentSurah={{
-          id: surah.id,
-          name: surah.name_simple,
-          versesCount: surah.verses_count,
-        }}
       />
 
       {/* Quick Surah Switcher Modal */}

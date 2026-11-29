@@ -1,5 +1,4 @@
 const SHELL_CACHE = 'quran-shell-v1';
-const AUDIO_CACHE = 'quran-audio-v1';
 const BASE_PATH = '/APP_reader';
 
 const CORE_SHELL_URLS = [
@@ -24,7 +23,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== SHELL_CACHE && key !== AUDIO_CACHE)
+            .filter((key) => key !== SHELL_CACHE)
             .map((key) => caches.delete(key))
         )
       )

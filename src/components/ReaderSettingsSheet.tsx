@@ -1,7 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
-  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -19,17 +18,6 @@ import {
   RECITERS,
 } from '@/constants/reciters';
 import { ZOOMED_FONT_SIZE } from '@/lib/storage';
-import {
-  cancelReciterDownload,
-  deleteFullReciterOffline,
-  deleteSurahOffline,
-  downloadFullReciterOffline,
-  downloadSurahOffline,
-  type DownloadScope,
-  isFullReciterCached,
-  isSurahCached,
-  type ScopedDownloadProgress,
-} from '@/utils/recitationAudio';
 import type {
   ReaderThemeMode,
   ReadingLayout,
@@ -62,11 +50,6 @@ interface ReaderSettingsSheetProps {
   onReciterChange: (id: string) => void;
   playbackSpeed: PlaybackSpeed;
   onPlaybackSpeedChange: (speed: PlaybackSpeed) => void;
-  currentSurah?: {
-    id: number;
-    name: string;
-    versesCount: number;
-  };
 }
 
 const THEME_PREVIEW_CARDS: {
@@ -104,173 +87,10 @@ export function ReaderSettingsSheet({
   onReciterChange,
   playbackSpeed,
   onPlaybackSpeedChange,
-  currentSurah,
 }: ReaderSettingsSheetProps) {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<SettingsTab>('display');
-  const targetSurah = currentSurah ?? {
-    id: 1,
-    name: 'Al-Fatihah',
-    versesCount: 7,
-  };
-  const [surahCachedByReciter, setSurahCachedByReciter] = useState<
-    Record<string, boolean>
-  >({});
-  const [fullCachedByReciter, setFullCachedByReciter] = useState<
-    Record<string, boolean>
-  >({});
-  const [activeDownload, setActiveDownload] = useState<{
-    reciterId: string;
-    scope: DownloadScope;
-  } | null>(null);
-  const [downloadProgress, setDownloadProgress] =
-    useState<ScopedDownloadProgress>({
-      completedVerses: 0,
-      totalVerses: 0,
-      completedSurahs: 0,
-      totalSurahs: 0,
-      percent: 0,
-    });
-  const [downloadStatusText, setDownloadStatusText] = useState<string>('');
-  const abortControllerRef = useRef<AbortController | null>(null);
   const isZoomedIn = fontSize >= ZOOMED_FONT_SIZE;
-
-  const refreshCachedStatus = useCallback(async () => {
-    const entries = await Promise.all(
-      RECITERS.map(async (r) => {
-        const [surahOk, fullOk] = await Promise.all([
-          isSurahCached(r.id, targetSurah.id, targetSurah.versesCount),
-          isFullReciterCached(r.id),
-        ]);
-        return { id: r.id, surahOk, fullOk };
-      })
-    );
-    const nextSurah: Record<string, boolean> = {};
-    const nextFull: Record<string, boolean> = {};
-    for (const e of entries) {
-      nextSurah[e.id] = e.surahOk;
-      nextFull[e.id] = e.fullOk;
-    }
-    setSurahCachedByReciter(nextSurah);
-    setFullCachedByReciter(nextFull);
-  }, [targetSurah.id, targetSurah.versesCount]);
-
-  useEffect(() => {
-    if (visible && activeTab === 'audio') {
-      refreshCachedStatus();
-    }
-  }, [visible, activeTab, refreshCachedStatus]);
-
-  const startScopedDownload = useCallback(
-    async (targetReciterId: string, scope: DownloadScope) => {
-      if (activeDownload) return;
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-      setActiveDownload({ reciterId: targetReciterId, scope });
-      setDownloadProgress({
-        completedVerses: 0,
-        totalVerses: 0,
-        completedSurahs: 0,
-        totalSurahs: 0,
-        percent: 0,
-      });
-      setDownloadStatusText('Starting download...');
-
-      const handleProgress = (progress: ScopedDownloadProgress) => {
-        if (controller.signal.aborted) return;
-        setDownloadProgress(progress);
-        if (scope === 'surah') {
-          setDownloadStatusText(
-            `Downloading ${targetSurah.name} (${progress.percent}%)`
-          );
-        } else {
-          setDownloadStatusText(
-            `${progress.completedSurahs} / ${progress.totalSurahs} Surahs ready (${progress.percent}%)`
-          );
-        }
-      };
-
-      try {
-        if (scope === 'surah') {
-          await downloadSurahOffline(
-            targetReciterId,
-            targetSurah.id,
-            targetSurah.versesCount,
-            handleProgress,
-            controller.signal
-          );
-        } else {
-          await downloadFullReciterOffline(
-            targetReciterId,
-            handleProgress,
-            controller.signal
-          );
-        }
-      } catch {
-        // Ignore partial failure; cached audio remains intact
-      } finally {
-        if (abortControllerRef.current === controller) {
-          abortControllerRef.current = null;
-          setActiveDownload(null);
-          setDownloadProgress({
-            completedVerses: 0,
-            totalVerses: 0,
-            completedSurahs: 0,
-            totalSurahs: 0,
-            percent: 0,
-          });
-          setDownloadStatusText('');
-          refreshCachedStatus();
-        }
-      }
-    },
-    [
-      activeDownload,
-      targetSurah.id,
-      targetSurah.name,
-      targetSurah.versesCount,
-      refreshCachedStatus,
-    ]
-  );
-
-  const handleCancelDownload = useCallback(
-    (targetReciterId: string, scope: DownloadScope) => {
-      abortControllerRef.current?.abort();
-      abortControllerRef.current = null;
-      setActiveDownload(null);
-      setDownloadProgress({
-        completedVerses: 0,
-        totalVerses: 0,
-        completedSurahs: 0,
-        totalSurahs: 0,
-        percent: 0,
-      });
-      setDownloadStatusText('');
-      cancelReciterDownload(targetReciterId, scope);
-      refreshCachedStatus();
-    },
-    [refreshCachedStatus]
-  );
-
-  const handleDeleteSurah = useCallback(
-    async (targetReciterId: string) => {
-      await deleteSurahOffline(
-        targetReciterId,
-        targetSurah.id,
-        targetSurah.versesCount
-      );
-      refreshCachedStatus();
-    },
-    [targetSurah.id, targetSurah.versesCount, refreshCachedStatus]
-  );
-
-  const handleDeleteFull = useCallback(
-    async (targetReciterId: string) => {
-      await deleteFullReciterOffline(targetReciterId);
-      refreshCachedStatus();
-    },
-    [refreshCachedStatus]
-  );
 
   return (
     <Modal
@@ -909,15 +729,10 @@ export function ReaderSettingsSheet({
 
                 {RECITERS.map((reciter) => {
                   const selected = reciterId === reciter.id;
-                  const isSurahReady = Boolean(surahCachedByReciter[reciter.id]);
-                  const isFullReady = Boolean(fullCachedByReciter[reciter.id]);
-                  const isDownloadingThis =
-                    activeDownload?.reciterId === reciter.id;
-                  const anotherDownloading =
-                    activeDownload !== null && !isDownloadingThis;
                   return (
-                    <View
+                    <Pressable
                       key={reciter.id}
+                      onPress={() => onReciterChange(reciter.id)}
                       style={[
                         styles.reciterCard,
                         {
@@ -928,230 +743,39 @@ export function ReaderSettingsSheet({
                         },
                       ]}
                     >
-                      <Pressable
-                        onPress={() => onReciterChange(reciter.id)}
-                        disabled={isDownloadingThis}
-                        style={styles.reciterTopRow}
-                      >
-                        <View style={styles.reciterTextWrap}>
-                          <Text
-                            style={[
-                              styles.reciterName,
-                              {
-                                color: selected
-                                  ? theme.accent
-                                  : theme.textPrimary,
-                              },
-                            ]}
-                          >
-                            {reciter.name}
-                            {reciter.arabicName
-                              ? `  •  ${reciter.arabicName}`
-                              : ''}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.reciterStyle,
-                              { color: theme.textSecondary },
-                            ]}
-                          >
-                            {reciter.origin}
-                          </Text>
-                        </View>
-                        {selected && (
-                          <Ionicons
-                            name="checkmark"
-                            size={18}
-                            color={theme.accent}
-                          />
-                        )}
-                      </Pressable>
-
-                      <View
-                        style={[
-                          styles.reciterOfflineRow,
-                          { borderTopColor: theme.border },
-                        ]}
-                      >
-                        {isDownloadingThis ? (
-                          <View style={styles.offlineProgressWrap}>
-                            <View style={styles.offlineProgressHeader}>
-                              <View style={styles.offlineSpinnerRow}>
-                                <ActivityIndicator
-                                  size="small"
-                                  color={theme.accent}
-                                />
-                                <Text
-                                  style={[
-                                    styles.offlineStatusText,
-                                    { color: theme.accent },
-                                  ]}
-                                >
-                                  {downloadStatusText || 'Starting download...'}
-                                </Text>
-                              </View>
-                              <Pressable
-                                onPress={(e) => {
-                                  e?.stopPropagation?.();
-                                  handleCancelDownload(
-                                    reciter.id,
-                                    activeDownload.scope
-                                  );
-                                }}
-                                hitSlop={10}
-                                style={[
-                                  styles.offlineCancelBtn,
-                                  { borderColor: theme.border },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.offlineCancelText,
-                                    { color: theme.textPrimary },
-                                  ]}
-                                >
-                                  Cancel
-                                </Text>
-                              </Pressable>
-                            </View>
-                            <View
-                              style={[
-                                styles.offlineProgressTrack,
-                                { backgroundColor: theme.border },
-                              ]}
-                            >
-                              <View
-                                style={[
-                                  styles.offlineProgressFill,
-                                  {
-                                    backgroundColor: theme.accent,
-                                    width: `${downloadProgress.percent}%`,
-                                  },
-                                ]}
-                              />
-                            </View>
-                          </View>
-                        ) : (
-                          <View style={styles.offlineDualActions}>
-                            {/* 1. Current Surah */}
-                            {isSurahReady ? (
-                              <View style={styles.offlineActionsRow}>
-                                <View style={styles.offlineCachedBadge}>
-                                  <Ionicons
-                                    name="checkmark-circle"
-                                    size={15}
-                                    color={theme.accent}
-                                  />
-                                  <Text
-                                    style={[
-                                      styles.offlineStatusText,
-                                      { color: theme.accent },
-                                    ]}
-                                  >
-                                    {targetSurah.name} Downloaded ✓
-                                  </Text>
-                                </View>
-                                <Pressable
-                                  onPress={() => handleDeleteSurah(reciter.id)}
-                                  hitSlop={8}
-                                  accessibilityLabel={`Remove ${targetSurah.name} offline audio`}
-                                  style={styles.offlineDeleteBtn}
-                                >
-                                  <Ionicons
-                                    name="trash-outline"
-                                    size={15}
-                                    color={theme.textSecondary}
-                                  />
-                                </Pressable>
-                              </View>
-                            ) : (
-                              <Pressable
-                                onPress={() =>
-                                  startScopedDownload(reciter.id, 'surah')
-                                }
-                                disabled={anotherDownloading}
-                                style={[
-                                  styles.offlineDownloadBtn,
-                                  { opacity: anotherDownloading ? 0.45 : 1 },
-                                ]}
-                              >
-                                <Ionicons
-                                  name="cloud-download-outline"
-                                  size={15}
-                                  color={theme.accent}
-                                />
-                                <Text
-                                  style={[
-                                    styles.offlineStatusText,
-                                    { color: theme.accent },
-                                  ]}
-                                >
-                                  {targetSurah.name}
-                                </Text>
-                              </Pressable>
-                            )}
-
-                            {/* 2. All 114 Surahs */}
-                            {isFullReady ? (
-                              <View style={styles.offlineActionsRow}>
-                                <View style={styles.offlineCachedBadge}>
-                                  <Ionicons
-                                    name="checkmark-circle"
-                                    size={15}
-                                    color={theme.accent}
-                                  />
-                                  <Text
-                                    style={[
-                                      styles.offlineStatusText,
-                                      { color: theme.accent },
-                                    ]}
-                                  >
-                                    All 114 Surahs Downloaded ✓
-                                  </Text>
-                                </View>
-                                <Pressable
-                                  onPress={() => handleDeleteFull(reciter.id)}
-                                  hitSlop={8}
-                                  accessibilityLabel={`Remove all offline audio for ${reciter.name}`}
-                                  style={styles.offlineDeleteBtn}
-                                >
-                                  <Ionicons
-                                    name="trash-outline"
-                                    size={15}
-                                    color={theme.textSecondary}
-                                  />
-                                </Pressable>
-                              </View>
-                            ) : (
-                              <Pressable
-                                onPress={() =>
-                                  startScopedDownload(reciter.id, 'full')
-                                }
-                                disabled={anotherDownloading}
-                                style={[
-                                  styles.offlineDownloadBtn,
-                                  { opacity: anotherDownloading ? 0.45 : 1 },
-                                ]}
-                              >
-                                <Ionicons
-                                  name="albums-outline"
-                                  size={15}
-                                  color={theme.textSecondary}
-                                />
-                                <Text
-                                  style={[
-                                    styles.offlineStatusText,
-                                    { color: theme.textSecondary },
-                                  ]}
-                                >
-                                  All 114 Surahs
-                                </Text>
-                              </Pressable>
-                            )}
-                          </View>
-                        )}
+                      <View style={styles.reciterTextWrap}>
+                        <Text
+                          style={[
+                            styles.reciterName,
+                            {
+                              color: selected
+                                ? theme.accent
+                                : theme.textPrimary,
+                            },
+                          ]}
+                        >
+                          {reciter.name}
+                          {reciter.arabicName
+                            ? `  •  ${reciter.arabicName}`
+                            : ''}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.reciterStyle,
+                            { color: theme.textSecondary },
+                          ]}
+                        >
+                          {reciter.origin}
+                        </Text>
                       </View>
-                    </View>
+                      {selected && (
+                        <Ionicons
+                          name="checkmark"
+                          size={18}
+                          color={theme.accent}
+                        />
+                      )}
+                    </Pressable>
                   );
                 })}
               </>
@@ -1338,80 +962,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   reciterCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    gap: 10,
-  },
-  reciterTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  reciterOfflineRow: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 8,
-  },
-  offlineActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  offlineCachedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  offlineDownloadBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 2,
-  },
-  offlineDeleteBtn: {
-    padding: 4,
-  },
-  offlineStatusText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  offlineDualActions: {
-    gap: 6,
-  },
-  offlineSpinnerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-    paddingRight: 8,
-  },
-  offlineCancelBtn: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  offlineCancelText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  offlineProgressWrap: {
-    gap: 6,
-  },
-  offlineProgressHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  offlineProgressTrack: {
-    height: 4,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  offlineProgressFill: {
-    height: '100%',
-    borderRadius: 2,
   },
   reciterTextWrap: {
     flex: 1,
