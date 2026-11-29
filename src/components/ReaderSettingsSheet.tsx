@@ -17,7 +17,11 @@ import {
   type PlaybackSpeed,
   RECITERS,
 } from '@/constants/reciters';
-import { type AudioLanguageMode, ZOOMED_FONT_SIZE } from '@/lib/storage';
+import {
+  type AudioLanguageMode,
+  type TranslationLanguage,
+  ZOOMED_FONT_SIZE,
+} from '@/lib/storage';
 import type {
   ReaderThemeMode,
   ReadingLayout,
@@ -44,6 +48,8 @@ interface ReaderSettingsSheetProps {
   onShowTransliterationChange: (enabled: boolean) => void;
   showTranslation: boolean;
   onShowTranslationChange: (enabled: boolean) => void;
+  translationLanguage: TranslationLanguage;
+  onTranslationLanguageChange: (lang: TranslationLanguage) => void;
   tajweedEnabled: boolean;
   onTajweedEnabledChange: (enabled: boolean) => void;
   reciterId: string;
@@ -83,6 +89,8 @@ export function ReaderSettingsSheet({
   onShowTransliterationChange,
   showTranslation,
   onShowTranslationChange,
+  translationLanguage,
+  onTranslationLanguageChange,
   tajweedEnabled,
   onTajweedEnabledChange,
   reciterId,
@@ -661,7 +669,7 @@ export function ReaderSettingsSheet({
                     <Text
                       style={[styles.switchTitle, { color: theme.textPrimary }]}
                     >
-                      Translation (English)
+                      Show Translation
                     </Text>
                     <Text
                       style={[
@@ -669,7 +677,7 @@ export function ReaderSettingsSheet({
                         { color: theme.textSecondary },
                       ]}
                     >
-                      Sahih International
+                      Sahih International &amp; Fateh Muhammad Jalandhry
                     </Text>
                   </View>
                   <Switch
@@ -681,6 +689,54 @@ export function ReaderSettingsSheet({
                     }}
                     thumbColor="#FFFFFF"
                   />
+                </View>
+
+                <Text
+                  style={[styles.sectionLabel, { color: theme.textSecondary }]}
+                >
+                  TRANSLATION LANGUAGE
+                </Text>
+                <View
+                  style={[
+                    styles.segmentedRow,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  {(
+                    [
+                      { lang: 'english', label: 'English' },
+                      { lang: 'urdu', label: 'Urdu (اردو)' },
+                      { lang: 'both', label: 'English + Urdu' },
+                    ] as const
+                  ).map((item) => {
+                    const active = translationLanguage === item.lang;
+                    return (
+                      <Pressable
+                        key={item.lang}
+                        onPress={() => onTranslationLanguageChange(item.lang)}
+                        style={[
+                          styles.segmentItem,
+                          active && { backgroundColor: theme.accent },
+                        ]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.segmentItemText,
+                            {
+                              fontSize: 12,
+                              color: active ? '#FFFFFF' : theme.textSecondary,
+                            },
+                          ]}
+                        >
+                          {item.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
               </>
             )}

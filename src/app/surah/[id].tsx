@@ -45,6 +45,7 @@ import {
   resolveBismillahAudioUrl,
   unlockWebAudio,
 } from '@/utils/recitationAudio';
+import { getUrduSurahTranslation } from '@/utils/urduTranslation';
 import { READER_THEMES } from '@/constants/readerThemes';
 import {
   ALL_SURAHS,
@@ -81,6 +82,8 @@ import {
   saveShowTransliteration,
   saveTajweedEnabled,
   saveThemeMode,
+  saveTranslationLanguage,
+  type TranslationLanguage,
   upsertRecentSurah,
   ZOOMED_FONT_SIZE,
 } from '@/lib/storage';
@@ -142,6 +145,12 @@ export default function SurahReaderScreen() {
   const [showTranslation, setShowTranslation] = useState<boolean>(
     DEFAULT_SETTINGS.showTranslation
   );
+  const [translationLanguage, setTranslationLanguage] =
+    useState<TranslationLanguage>(DEFAULT_SETTINGS.translationLanguage);
+  const [urduTranslations, setUrduTranslations] = useState<
+    Record<number, string>
+  >({});
+  const [urduLoading, setUrduLoading] = useState<boolean>(false);
   const [tajweedEnabled, setTajweedEnabled] = useState<boolean>(
     DEFAULT_SETTINGS.tajweedEnabled
   );
@@ -310,6 +319,7 @@ export default function SurahReaderScreen() {
       setFontSize(saved.fontSize);
       setShowTransliteration(saved.showTransliteration);
       setShowTranslation(saved.showTranslation);
+      setTranslationLanguage(saved.translationLanguage);
       setTajweedEnabled(saved.tajweedEnabled);
       setKeepScreenAwake(saved.keepScreenAwake);
       setReciterId(saved.reciterId);
@@ -322,6 +332,29 @@ export default function SurahReaderScreen() {
       mounted = false;
     };
   }, [initialModeParam]);
+
+  useEffect(() => {
+    if (
+      !showTranslation ||
+      (translationLanguage !== 'urdu' && translationLanguage !== 'both')
+    ) {
+      return;
+    }
+    let active = true;
+    setUrduTranslations({});
+    setUrduLoading(true);
+    getUrduSurahTranslation(surahId)
+      .then((map) => {
+        if (!active) return;
+        setUrduTranslations(map);
+      })
+      .finally(() => {
+        if (active) setUrduLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [surahId, showTranslation, translationLanguage]);
 
   useEffect(() => {
     setAudioModeAsync({
@@ -575,6 +608,14 @@ export default function SurahReaderScreen() {
     setShowTranslation(enabled);
     saveShowTranslation(enabled);
   }, []);
+
+  const handleTranslationLanguageChange = useCallback(
+    (lang: TranslationLanguage) => {
+      setTranslationLanguage(lang);
+      saveTranslationLanguage(lang);
+    },
+    []
+  );
 
   const playBismillahPreRoll = useCallback(
     (nextSurahId: number) => {
@@ -2075,7 +2116,10 @@ export default function SurahReaderScreen() {
         )}
 
         {(showTransliteration && Boolean(item.transliteration)) ||
-        (showTranslation && Boolean(item.translation_en)) ? (
+        (showTranslation &&
+          (Boolean(item.translation_en) ||
+            translationLanguage === 'urdu' ||
+            translationLanguage === 'both')) ? (
           <View
             style={[
               styles.studyAidGroup,
@@ -2099,8 +2143,7 @@ export default function SurahReaderScreen() {
 
             {showTransliteration &&
               Boolean(item.transliteration) &&
-              showTranslation &&
-              Boolean(item.translation_en) && (
+              showTranslation && (
                 <View
                   style={[
                     styles.studyDivider,
@@ -2109,17 +2152,51 @@ export default function SurahReaderScreen() {
                 />
               )}
 
-            {showTranslation && Boolean(item.translation_en) && (
-              <Text
-                selectable
-                style={[
-                  styles.translationText,
-                  { color: theme.translationColor },
-                ]}
-              >
-                {cleanTranslationText(item.translation_en)}
-              </Text>
-            )}
+            {showTranslation &&
+              (translationLanguage === 'english' ||
+                translationLanguage === 'both') &&
+              Boolean(item.translation_en) && (
+                <Text
+                  selectable
+                  style={[
+                    styles.translationText,
+                    { color: theme.translationColor },
+                  ]}
+                >
+                  {cleanTranslationText(item.translation_en)}
+                </Text>
+              )}
+
+            {showTranslation &&
+              translationLanguage === 'both' &&
+              Boolean(item.translation_en) &&
+              (Boolean(urduTranslations[item.verse_number]) || urduLoading) && (
+                <View
+                  style={[
+                    styles.studyDivider,
+                    { backgroundColor: theme.studyDivider },
+                  ]}
+                />
+              )}
+
+            {showTranslation &&
+              (translationLanguage === 'urdu' ||
+                translationLanguage === 'both') &&
+              (urduLoading && !urduTranslations[item.verse_number] ? (
+                <View style={styles.urduLoadingRow}>
+                  <ActivityIndicator size="small" color={theme.accent} />
+                </View>
+              ) : urduTranslations[item.verse_number] ? (
+                <Text
+                  selectable
+                  style={[
+                    styles.urduTranslationText,
+                    { color: theme.translationColor },
+                  ]}
+                >
+                  {urduTranslations[item.verse_number]}
+                </Text>
+              ) : null)}
           </View>
         ) : null}
       </Pressable>
@@ -2307,6 +2384,9 @@ export default function SurahReaderScreen() {
                     activeVerse,
                     tajweedEnabled,
                     scriptMode,
+                    translationLanguage,
+                    urduTranslations,
+                    urduLoading,
                   }}
                   keyExtractor={(item) => item.verse_key}
                   renderItem={renderVerseItem}
@@ -2555,6 +2635,8 @@ export default function SurahReaderScreen() {
         onShowTransliterationChange={handleShowTransliterationChange}
         showTranslation={showTranslation}
         onShowTranslationChange={handleShowTranslationChange}
+        translationLanguage={translationLanguage}
+        onTranslationLanguageChange={handleTranslationLanguageChange}
         tajweedEnabled={tajweedEnabled}
         onTajweedEnabledChange={handleTajweedEnabledChange}
         reciterId={reciterId}
@@ -3059,6 +3141,17 @@ const styles = StyleSheet.create({
     letterSpacing: 0.15,
     maxWidth: 540,
     opacity: 0.85,
+  },
+  urduTranslationText: {
+    fontSize: 18,
+    lineHeight: 34,
+    writingDirection: 'rtl',
+    textAlign: 'right',
+    opacity: 0.9,
+  },
+  urduLoadingRow: {
+    alignItems: 'flex-end',
+    paddingVertical: 4,
   },
   prevPillWrap: {
     paddingHorizontal: 16,

@@ -21,6 +21,7 @@ const KEYS = {
   FONT_SIZE: '@quran_reader/font_size',
   SHOW_TRANSLITERATION: '@quran_reader/show_transliteration',
   SHOW_TRANSLATION: '@quran_reader/show_translation',
+  TRANSLATION_LANGUAGE: '@quran_reader/translation_language',
   TAJWEED_ENABLED: '@quran_reader/tajweed_enabled',
   KEEP_SCREEN_AWAKE: '@quran_reader/keep_screen_awake',
   RECITER_ID: '@quran_reader/reciter_id',
@@ -33,6 +34,7 @@ const KEYS = {
 } as const;
 
 export type AudioLanguageMode = 'arabic' | 'english' | 'urdu';
+export type TranslationLanguage = 'english' | 'urdu' | 'both';
 
 export const NORMAL_FONT_SIZE = 34;
 export const ZOOMED_FONT_SIZE = 42;
@@ -45,6 +47,7 @@ export interface ReaderSettings {
   fontSize: number;
   showTransliteration: boolean;
   showTranslation: boolean;
+  translationLanguage: TranslationLanguage;
   tajweedEnabled: boolean;
   keepScreenAwake: boolean;
   reciterId: string;
@@ -59,6 +62,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   fontSize: DEFAULT_FONT_SIZE,
   showTransliteration: false,
   showTranslation: false,
+  translationLanguage: 'english',
   tajweedEnabled: false,
   keepScreenAwake: true,
   reciterId: DEFAULT_RECITER_ID,
@@ -75,6 +79,7 @@ export async function loadReaderSettings(): Promise<ReaderSettings> {
       KEYS.FONT_SIZE,
       KEYS.SHOW_TRANSLITERATION,
       KEYS.SHOW_TRANSLATION,
+      KEYS.TRANSLATION_LANGUAGE,
       KEYS.TAJWEED_ENABLED,
       KEYS.KEEP_SCREEN_AWAKE,
       KEYS.RECITER_ID,
@@ -100,6 +105,11 @@ export async function loadReaderSettings(): Promise<ReaderSettings> {
         : NORMAL_FONT_SIZE;
     const showTransliteration = map[KEYS.SHOW_TRANSLITERATION] === 'true';
     const showTranslation = map[KEYS.SHOW_TRANSLATION] === 'true';
+    const rawTransLang = map[KEYS.TRANSLATION_LANGUAGE];
+    const translationLanguage: TranslationLanguage =
+      rawTransLang === 'urdu' || rawTransLang === 'both'
+        ? rawTransLang
+        : 'english';
     const tajweedEnabled = map[KEYS.TAJWEED_ENABLED] === 'true';
     const rawKeepAwake = map[KEYS.KEEP_SCREEN_AWAKE];
     const keepScreenAwake =
@@ -149,6 +159,7 @@ export async function loadReaderSettings(): Promise<ReaderSettings> {
       fontSize,
       showTransliteration,
       showTranslation,
+      translationLanguage,
       tajweedEnabled,
       keepScreenAwake,
       reciterId,
@@ -182,6 +193,12 @@ export async function saveShowTransliteration(enabled: boolean): Promise<void> {
 
 export async function saveShowTranslation(enabled: boolean): Promise<void> {
   await AsyncStorage.setItem(KEYS.SHOW_TRANSLATION, String(enabled));
+}
+
+export async function saveTranslationLanguage(
+  language: TranslationLanguage
+): Promise<void> {
+  await AsyncStorage.setItem(KEYS.TRANSLATION_LANGUAGE, language);
 }
 
 export async function saveTajweedEnabled(enabled: boolean): Promise<void> {
