@@ -2490,6 +2490,11 @@ export default function SurahReaderScreen() {
         onReciterChange={handleReciterChange}
         playbackSpeed={playbackSpeed}
         onPlaybackSpeedChange={handlePlaybackSpeedChange}
+        currentSurah={{
+          id: surah.id,
+          name: surah.name_simple,
+          versesCount: surah.verses_count,
+        }}
       />
 
       {/* Quick Surah Switcher Modal */}

@@ -19,10 +19,13 @@ import {
 } from '@/constants/reciters';
 import { ZOOMED_FONT_SIZE } from '@/lib/storage';
 import {
-  deleteFullQuranOffline,
-  downloadFullQuranOffline,
+  deleteFullReciterOffline,
+  deleteSurahOffline,
+  downloadFullReciterOffline,
+  downloadSurahOffline,
   type FullQuranDownloadProgress,
-  isFullQuranCached,
+  isFullReciterCached,
+  isSurahCached,
 } from '@/utils/recitationAudio';
 import type {
   ReaderThemeMode,
@@ -56,6 +59,11 @@ interface ReaderSettingsSheetProps {
   onReciterChange: (id: string) => void;
   playbackSpeed: PlaybackSpeed;
   onPlaybackSpeedChange: (speed: PlaybackSpeed) => void;
+  currentSurah?: {
+    id: number;
+    name: string;
+    versesCount: number;
+  };
 }
 
 const THEME_PREVIEW_CARDS: {
@@ -93,15 +101,25 @@ export function ReaderSettingsSheet({
   onReciterChange,
   playbackSpeed,
   onPlaybackSpeedChange,
+  currentSurah,
 }: ReaderSettingsSheetProps) {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<SettingsTab>('display');
-  const [cachedByReciter, setCachedByReciter] = useState<
+  const targetSurah = currentSurah ?? {
+    id: 1,
+    name: 'Al-Fatihah',
+    versesCount: 7,
+  };
+  const [surahCachedByReciter, setSurahCachedByReciter] = useState<
     Record<string, boolean>
   >({});
-  const [downloadingReciterId, setDownloadingReciterId] = useState<
-    string | null
-  >(null);
+  const [fullCachedByReciter, setFullCachedByReciter] = useState<
+    Record<string, boolean>
+  >({});
+  const [activeDownload, setActiveDownload] = useState<{
+    reciterId: string;
+    scope: 'surah' | 'full';
+  } | null>(null);
   const [downloadProgress, setDownloadProgress] =
     useState<FullQuranDownloadProgress>({
       surahIndex: 1,
@@ -114,12 +132,22 @@ export function ReaderSettingsSheet({
   const refreshCachedStatus = useCallback(async () => {
     const entries = await Promise.all(
       RECITERS.map(async (r) => {
-        const cached = await isFullQuranCached(r.id);
-        return [r.id, cached] as const;
+        const [surahOk, fullOk] = await Promise.all([
+          isSurahCached(r.id, targetSurah.id, targetSurah.versesCount),
+          isFullReciterCached(r.id),
+        ]);
+        return { id: r.id, surahOk, fullOk };
       })
     );
-    setCachedByReciter(Object.fromEntries(entries));
-  }, []);
+    const nextSurah: Record<string, boolean> = {};
+    const nextFull: Record<string, boolean> = {};
+    for (const e of entries) {
+      nextSurah[e.id] = e.surahOk;
+      nextFull[e.id] = e.fullOk;
+    }
+    setSurahCachedByReciter(nextSurah);
+    setFullCachedByReciter(nextFull);
+  }, [targetSurah.id, targetSurah.versesCount]);
 
   useEffect(() => {
     if (visible && activeTab === 'audio') {
@@ -127,33 +155,61 @@ export function ReaderSettingsSheet({
     }
   }, [visible, activeTab, refreshCachedStatus]);
 
-  const handleDownloadReciter = useCallback(
+  const handleDownloadSurah = useCallback(
     async (targetReciterId: string) => {
-      if (downloadingReciterId) return;
+      if (activeDownload) return;
       const controller = new AbortController();
       abortControllerRef.current = controller;
-      setDownloadingReciterId(targetReciterId);
-      setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+      setActiveDownload({ reciterId: targetReciterId, scope: 'surah' });
+      setDownloadProgress({ surahIndex: 1, totalSurahs: 1, percent: 0 });
       try {
-        const result = await downloadFullQuranOffline(
+        await downloadSurahOffline(
           targetReciterId,
-          (progress) => setDownloadProgress(progress),
+          targetSurah.id,
+          targetSurah.versesCount,
+          (pct) =>
+            setDownloadProgress({ surahIndex: 1, totalSurahs: 1, percent: pct }),
           controller.signal
         );
-        if (result === 'completed') {
-          setCachedByReciter((prev) => ({ ...prev, [targetReciterId]: true }));
-        }
       } catch {
-        // Ignore partial download failure or abort; already-cached ayahs remain saved
+        // Ignore partial failure; cached ayahs remain intact
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
         }
-        setDownloadingReciterId(null);
+        setActiveDownload(null);
         setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+        refreshCachedStatus();
       }
     },
-    [downloadingReciterId]
+    [activeDownload, targetSurah.id, targetSurah.versesCount, refreshCachedStatus]
+  );
+
+  const handleDownloadFull = useCallback(
+    async (targetReciterId: string) => {
+      if (activeDownload) return;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      setActiveDownload({ reciterId: targetReciterId, scope: 'full' });
+      setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+      try {
+        await downloadFullReciterOffline(
+          targetReciterId,
+          (progress) => setDownloadProgress(progress),
+          controller.signal
+        );
+      } catch {
+        // Ignore partial failure; cached ayahs remain intact
+      } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+        setActiveDownload(null);
+        setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+        refreshCachedStatus();
+      }
+    },
+    [activeDownload, refreshCachedStatus]
   );
 
   const handleCancelDownload = useCallback(() => {
@@ -161,10 +217,25 @@ export function ReaderSettingsSheet({
     abortControllerRef.current = null;
   }, []);
 
-  const handleDeleteReciter = useCallback(async (targetReciterId: string) => {
-    await deleteFullQuranOffline(targetReciterId);
-    setCachedByReciter((prev) => ({ ...prev, [targetReciterId]: false }));
-  }, []);
+  const handleDeleteSurah = useCallback(
+    async (targetReciterId: string) => {
+      await deleteSurahOffline(
+        targetReciterId,
+        targetSurah.id,
+        targetSurah.versesCount
+      );
+      refreshCachedStatus();
+    },
+    [targetSurah.id, targetSurah.versesCount, refreshCachedStatus]
+  );
+
+  const handleDeleteFull = useCallback(
+    async (targetReciterId: string) => {
+      await deleteFullReciterOffline(targetReciterId);
+      refreshCachedStatus();
+    },
+    [refreshCachedStatus]
+  );
 
   return (
     <Modal
@@ -802,8 +873,12 @@ export function ReaderSettingsSheet({
 
                 {RECITERS.map((reciter) => {
                   const selected = reciterId === reciter.id;
-                  const isCached = Boolean(cachedByReciter[reciter.id]);
-                  const isDownloading = downloadingReciterId === reciter.id;
+                  const isSurahReady = Boolean(surahCachedByReciter[reciter.id]);
+                  const isFullReady = Boolean(fullCachedByReciter[reciter.id]);
+                  const isDownloadingThis =
+                    activeDownload?.reciterId === reciter.id;
+                  const anotherDownloading =
+                    activeDownload !== null && !isDownloadingThis;
                   return (
                     <View
                       key={reciter.id}
@@ -861,7 +936,7 @@ export function ReaderSettingsSheet({
                           { borderTopColor: theme.border },
                         ]}
                       >
-                        {isDownloading ? (
+                        {isDownloadingThis ? (
                           <View style={styles.offlineProgressWrap}>
                             <View style={styles.offlineProgressHeader}>
                               <Text
@@ -870,18 +945,22 @@ export function ReaderSettingsSheet({
                                   { color: theme.accent },
                                 ]}
                               >
-                                Downloading Surah {downloadProgress.surahIndex}/
-                                {downloadProgress.totalSurahs} (
-                                {downloadProgress.percent}%)...
+                                {activeDownload.scope === 'surah'
+                                  ? `Downloading ${targetSurah.name} (${downloadProgress.percent}%)...`
+                                  : `Downloading ${downloadProgress.surahIndex}/${downloadProgress.totalSurahs} Surahs (${downloadProgress.percent}%)...`}
                               </Text>
                               <Pressable
                                 onPress={handleCancelDownload}
                                 hitSlop={8}
+                                style={[
+                                  styles.offlineCancelBtn,
+                                  { borderColor: theme.border },
+                                ]}
                               >
                                 <Text
                                   style={[
                                     styles.offlineCancelText,
-                                    { color: theme.textSecondary },
+                                    { color: theme.textPrimary },
                                   ]}
                                 >
                                   Cancel
@@ -905,61 +984,120 @@ export function ReaderSettingsSheet({
                               />
                             </View>
                           </View>
-                        ) : isCached ? (
-                          <View style={styles.offlineActionsRow}>
-                            <View style={styles.offlineCachedBadge}>
-                              <Ionicons
-                                name="checkmark-circle"
-                                size={15}
-                                color={theme.accent}
-                              />
-                              <Text
+                        ) : (
+                          <View style={styles.offlineDualActions}>
+                            {/* 1. Single Surah Download */}
+                            {isSurahReady ? (
+                              <View style={styles.offlineActionsRow}>
+                                <View style={styles.offlineCachedBadge}>
+                                  <Ionicons
+                                    name="checkmark-circle"
+                                    size={15}
+                                    color={theme.accent}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.offlineStatusText,
+                                      { color: theme.accent },
+                                    ]}
+                                  >
+                                    {targetSurah.name} Downloaded ✓
+                                  </Text>
+                                </View>
+                                <Pressable
+                                  onPress={() => handleDeleteSurah(reciter.id)}
+                                  hitSlop={8}
+                                  accessibilityLabel={`Remove ${targetSurah.name} offline audio`}
+                                  style={styles.offlineDeleteBtn}
+                                >
+                                  <Ionicons
+                                    name="trash-outline"
+                                    size={15}
+                                    color={theme.textSecondary}
+                                  />
+                                </Pressable>
+                              </View>
+                            ) : (
+                              <Pressable
+                                onPress={() => handleDownloadSurah(reciter.id)}
+                                disabled={anotherDownloading}
                                 style={[
-                                  styles.offlineStatusText,
-                                  { color: theme.accent },
+                                  styles.offlineDownloadBtn,
+                                  { opacity: anotherDownloading ? 0.45 : 1 },
                                 ]}
                               >
-                                Downloaded (All 114 Surahs)
-                              </Text>
-                            </View>
-                            <Pressable
-                              onPress={() => handleDeleteReciter(reciter.id)}
-                              hitSlop={8}
-                              accessibilityLabel={`Remove offline audio for ${reciter.name}`}
-                              style={styles.offlineDeleteBtn}
-                            >
-                              <Ionicons
-                                name="trash-outline"
-                                size={16}
-                                color={theme.textSecondary}
-                              />
-                            </Pressable>
+                                <Ionicons
+                                  name="cloud-download-outline"
+                                  size={15}
+                                  color={theme.accent}
+                                />
+                                <Text
+                                  style={[
+                                    styles.offlineStatusText,
+                                    { color: theme.accent },
+                                  ]}
+                                >
+                                  Download {targetSurah.name}
+                                </Text>
+                              </Pressable>
+                            )}
+
+                            {/* 2. Full Qur'an (All 114 Surahs) Download */}
+                            {isFullReady ? (
+                              <View style={styles.offlineActionsRow}>
+                                <View style={styles.offlineCachedBadge}>
+                                  <Ionicons
+                                    name="checkmark-circle"
+                                    size={15}
+                                    color={theme.accent}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.offlineStatusText,
+                                      { color: theme.accent },
+                                    ]}
+                                  >
+                                    All 114 Surahs Downloaded ✓
+                                  </Text>
+                                </View>
+                                <Pressable
+                                  onPress={() => handleDeleteFull(reciter.id)}
+                                  hitSlop={8}
+                                  accessibilityLabel={`Remove all offline audio for ${reciter.name}`}
+                                  style={styles.offlineDeleteBtn}
+                                >
+                                  <Ionicons
+                                    name="trash-outline"
+                                    size={15}
+                                    color={theme.textSecondary}
+                                  />
+                                </Pressable>
+                              </View>
+                            ) : (
+                              <Pressable
+                                onPress={() => handleDownloadFull(reciter.id)}
+                                disabled={anotherDownloading}
+                                style={[
+                                  styles.offlineDownloadBtn,
+                                  { opacity: anotherDownloading ? 0.45 : 1 },
+                                ]}
+                              >
+                                <Ionicons
+                                  name="albums-outline"
+                                  size={15}
+                                  color={theme.textSecondary}
+                                />
+                                <Text
+                                  style={[
+                                    styles.offlineStatusText,
+                                    { color: theme.textSecondary },
+                                  ]}
+                                >
+                                  Download All (114 Surahs)
+                                </Text>
+                              </Pressable>
+                            )}
                           </View>
-                        ) : (
-                          <Pressable
-                            onPress={() => handleDownloadReciter(reciter.id)}
-                            disabled={Boolean(downloadingReciterId)}
-                            style={[
-                              styles.offlineDownloadBtn,
-                              {
-                                opacity: downloadingReciterId ? 0.45 : 1,
-                              },
-                            ]}
-                          >
-                            <Ionicons
-                              name="cloud-download-outline"
-                              size={15}
-                              color={theme.accent}
-                            />
-                            <Text
-                              style={[
-                                styles.offlineStatusText,
-                                { color: theme.accent },
-                              ]}
-                            >
-                              Download Full Qur&apos;an for Offline
-                            </Text>
-                          </Pressable>
                         )}
                       </View>
                     </View>
@@ -1186,6 +1324,15 @@ const styles = StyleSheet.create({
   offlineStatusText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  offlineDualActions: {
+    gap: 6,
+  },
+  offlineCancelBtn: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
   },
   offlineCancelText: {
     fontSize: 12,

@@ -146,9 +146,10 @@ export async function downloadSurahOffline(
   reciterId: string,
   surahId: number,
   verseCount: number,
-  onProgress?: (percent: number) => void
-): Promise<boolean> {
-  if (verseCount <= 0) return false;
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal
+): Promise<'completed' | 'cancelled'> {
+  if (verseCount <= 0) return 'cancelled';
 
   const urls = getSurahAudioUrls(reciterId, surahId, verseCount);
   if (surahId > 1 && surahId !== 9) {
@@ -163,27 +164,54 @@ export async function downloadSurahOffline(
   onProgress?.(0);
 
   if (Platform.OS === 'web') {
-    if (typeof caches === 'undefined') return false;
+    if (typeof caches === 'undefined') return 'cancelled';
     const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
+    const existingKeys = await cache.keys();
+    const urlSet = new Set(existingKeys.map((req) => req.url));
 
-    for (let i = 0; i < urls.length; i += DOWNLOAD_BATCH_SIZE) {
-      const batch = urls.slice(i, i + DOWNLOAD_BATCH_SIZE);
+    const queue: string[] = [];
+    for (const url of urls) {
+      if (urlSet.has(url)) {
+        completed += 1;
+      } else {
+        queue.push(url);
+      }
+    }
+
+    if (queue.length === 0) {
+      onProgress?.(100);
+      return 'completed';
+    }
+
+    onProgress?.(Math.min(100, Math.round((completed / total) * 100)));
+
+    let nextIdx = 0;
+    const workerCount = Math.min(FULL_QURAN_CONCURRENCY, queue.length);
+    try {
       await Promise.all(
-        batch.map(async (url) => {
-          const existing = await cache.match(url);
-          if (!existing) {
-            const response = await fetch(url, { mode: 'cors' });
+        Array.from({ length: workerCount }, async () => {
+          while (true) {
+            if (signal?.aborted) return;
+            const idx = nextIdx++;
+            if (idx >= queue.length) return;
+            const url = queue[idx];
+            const response = await fetch(url, { mode: 'cors', signal });
             if (!response.ok) {
               throw new Error(`Failed to fetch ${url}: ${response.status}`);
             }
             await cache.put(url, response);
+            completed += 1;
+            onProgress?.(Math.min(100, Math.round((completed / total) * 100)));
           }
-          completed += 1;
-          onProgress?.(Math.min(100, Math.round((completed / total) * 100)));
         })
       );
+    } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        return 'cancelled';
+      }
+      throw err;
     }
-    return true;
+    return signal?.aborted ? 'cancelled' : 'completed';
   }
 
   const dir = getNativeReciterDir(reciterId);
@@ -191,10 +219,12 @@ export async function downloadSurahOffline(
     dir.create({ intermediates: true, idempotent: true });
   }
 
-  for (let i = 0; i < urls.length; i += DOWNLOAD_BATCH_SIZE) {
-    const batch = urls.slice(i, i + DOWNLOAD_BATCH_SIZE);
+  for (let i = 0; i < urls.length; i += FULL_QURAN_CONCURRENCY) {
+    if (signal?.aborted) return 'cancelled';
+    const batch = urls.slice(i, i + FULL_QURAN_CONCURRENCY);
     await Promise.all(
       batch.map(async (url) => {
+        if (signal?.aborted) return;
         const destFile = getNativeFileForRemoteUrl(url);
         if (destFile && !destFile.exists) {
           await File.downloadFileAsync(url, destFile, { idempotent: true });
@@ -204,7 +234,7 @@ export async function downloadSurahOffline(
       })
     );
   }
-  return true;
+  return signal?.aborted ? 'cancelled' : 'completed';
 }
 
 export async function deleteSurahOffline(
@@ -413,6 +443,11 @@ export async function downloadFullQuranOffline(
           }
         })
       );
+    } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        return 'cancelled';
+      }
+      throw err;
     } finally {
       if (wakeLock) {
         wakeLock.release().catch(() => {});
@@ -488,3 +523,7 @@ export async function deleteFullQuranOffline(reciterId: string): Promise<void> {
     // Ignore native dir delete errors
   }
 }
+
+export const isFullReciterCached = isFullQuranCached;
+export const downloadFullReciterOffline = downloadFullQuranOffline;
+export const deleteFullReciterOffline = deleteFullQuranOffline;
