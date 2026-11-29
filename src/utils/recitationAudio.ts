@@ -11,12 +11,6 @@ const FETCH_TIMEOUT_MS = 15000;
 
 export type DownloadScope = 'surah' | 'full';
 
-export interface VerseTiming {
-  verseNumber: number;
-  fromMs: number;
-  toMs: number;
-}
-
 export interface ScopedDownloadProgress {
   completedVerses: number;
   totalVerses: number;
@@ -28,7 +22,6 @@ export interface ScopedDownloadProgress {
 let activeObjectUrl: string | null = null;
 let webAudioUnlocked = false;
 const knownCachedUrls = new Set<string>();
-const knownOfflineSurahs = new Set<string>();
 const activeDownloadControllers = new Map<string, AbortController>();
 const downloadGenerationMap = new Map<string, number>();
 
@@ -46,15 +39,6 @@ if (Platform.OS === 'web' && typeof caches !== 'undefined') {
 
 export function isUrlKnownCachedSync(remoteUrl: string): boolean {
   return Platform.OS === 'web' && knownCachedUrls.has(remoteUrl);
-}
-
-export function hasOfflineSurahSync(
-  reciterId: string,
-  surahId: number
-): boolean {
-  if (knownOfflineSurahs.has(`${reciterId}:${surahId}`)) return true;
-  const chapterUrl = resolveChapterAudioUrl(reciterId, surahId);
-  return Boolean(chapterUrl && knownCachedUrls.has(chapterUrl));
 }
 
 export function cancelReciterDownload(
@@ -141,16 +125,6 @@ export function revokeActiveAudioObjectUrl(): void {
   }
 }
 
-export function resolveChapterAudioUrl(
-  reciterId: string,
-  surahId: number
-): string | null {
-  const reciter = getReciterById(reciterId);
-  if (!reciter.quranicAudioFolder) return null;
-  const paddedSurah = String(surahId).padStart(3, '0');
-  return `https://download.quranicaudio.com/quran/${reciter.quranicAudioFolder}/${paddedSurah}.mp3`;
-}
-
 export function resolveVerseAudioUrl(
   reciterId: string,
   surahId: number,
@@ -182,11 +156,6 @@ function getNativeReciterDir(reciterId: string): Directory {
   return new Directory(Paths.document, 'quran-audio', reciterId);
 }
 
-function getNativeChapterFile(reciterId: string, surahId: number): File {
-  const paddedSurah = String(surahId).padStart(3, '0');
-  return new File(getNativeReciterDir(reciterId), `surah_${paddedSurah}.mp3`);
-}
-
 function getNativeVerseFile(
   reciterId: string,
   surahId: number,
@@ -207,11 +176,10 @@ function getNativeFileForRemoteUrl(remoteUrl: string): File | null {
   return getNativeVerseFile(reciterId, Number(surahStr), Number(ayahStr));
 }
 
-async function fetchWithTimeout(
+async function fetchStandardCorsMp3(
   url: string,
-  userSignal: AbortSignal,
-  mode?: RequestMode
-): Promise<Response> {
+  userSignal: AbortSignal
+): Promise<Response | null> {
   const timeoutController = new AbortController();
   const timer = setTimeout(() => timeoutController.abort(), FETCH_TIMEOUT_MS);
   const onUserAbort = () => timeoutController.abort();
@@ -222,74 +190,19 @@ async function fetchWithTimeout(
   }
   try {
     const response = await fetch(url, {
-      ...(mode ? { mode } : {}),
+      mode: 'cors',
       signal: timeoutController.signal,
     });
-    if (response.ok || response.type === 'opaque') {
+    if (response.ok) {
       return response;
     }
-    throw new Error(`HTTP ${response.status}`);
+    return null;
+  } catch {
+    return null;
   } finally {
     clearTimeout(timer);
     userSignal.removeEventListener('abort', onUserAbort);
   }
-}
-
-async function fetchMp3WithFallback(
-  url: string,
-  userSignal: AbortSignal,
-  isStale: () => boolean
-): Promise<Response | null> {
-  try {
-    return await fetchWithTimeout(url, userSignal);
-  } catch {
-    if (isStale() || userSignal.aborted) return null;
-    try {
-      return await fetchWithTimeout(url, userSignal, 'no-cors');
-    } catch {
-      return null;
-    }
-  }
-}
-
-export async function getOfflineSurahPlayback(
-  reciterId: string,
-  surahId: number
-): Promise<{ uri: string; timings: VerseTiming[] } | null> {
-  const chapterUrl = resolveChapterAudioUrl(reciterId, surahId);
-  if (!chapterUrl) return null;
-
-  if (Platform.OS === 'web') {
-    if (typeof caches === 'undefined') return null;
-    try {
-      const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
-      const cachedResponse =
-        (await cache.match(chapterUrl)) ?? (await caches.match(chapterUrl));
-      if (!cachedResponse) return null;
-      knownCachedUrls.add(chapterUrl);
-      knownOfflineSurahs.add(`${reciterId}:${surahId}`);
-      revokeActiveAudioObjectUrl();
-      const blob = await cachedResponse.blob();
-      if (blob.size > 0 && typeof URL !== 'undefined') {
-        activeObjectUrl = URL.createObjectURL(blob);
-        return { uri: activeObjectUrl, timings: [] };
-      }
-      return { uri: chapterUrl, timings: [] };
-    } catch {
-      return null;
-    }
-  }
-
-  try {
-    const file = getNativeChapterFile(reciterId, surahId);
-    if (file.exists) {
-      knownOfflineSurahs.add(`${reciterId}:${surahId}`);
-      return { uri: file.uri, timings: [] };
-    }
-  } catch {
-    // Ignore native error
-  }
-  return null;
 }
 
 export async function isSurahsSetCached(
@@ -299,36 +212,6 @@ export async function isSurahsSetCached(
   const reciter = getReciterById(reciterId);
   if (surahs.length === 0) return false;
 
-  if (reciter.quranicAudioFolder) {
-    if (Platform.OS === 'web') {
-      if (typeof caches === 'undefined') return false;
-      try {
-        const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
-        const cachedSet = new Set((await cache.keys()).map((r) => r.url));
-        for (const surah of surahs) {
-          const url = resolveChapterAudioUrl(reciter.id, surah.id);
-          if (!url || !cachedSet.has(url)) return false;
-          knownCachedUrls.add(url);
-          knownOfflineSurahs.add(`${reciter.id}:${surah.id}`);
-        }
-        return true;
-      } catch {
-        return false;
-      }
-    }
-
-    try {
-      for (const surah of surahs) {
-        if (!getNativeChapterFile(reciter.id, surah.id).exists) return false;
-        knownOfflineSurahs.add(`${reciter.id}:${surah.id}`);
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  // Fallback for verse-by-verse reciters (Yasser Al-Dosari, Muhammad Ayyub)
   if (Platform.OS === 'web') {
     if (typeof caches === 'undefined') return false;
     try {
@@ -336,9 +219,11 @@ export async function isSurahsSetCached(
       const cachedSet = new Set((await cache.keys()).map((r) => r.url));
       for (const surah of surahs) {
         for (let v = 1; v <= surah.verses_count; v++) {
-          if (!cachedSet.has(resolveVerseAudioUrl(reciter.id, surah.id, v))) {
+          const url = resolveVerseAudioUrl(reciter.id, surah.id, v);
+          if (!cachedSet.has(url)) {
             return false;
           }
+          knownCachedUrls.add(url);
         }
       }
       return true;
@@ -392,7 +277,7 @@ export async function downloadSurahsOffline(
     effectiveSignal.aborted ||
     downloadGenerationMap.get(downloadKey) !== generation;
 
-  // Shortest Surahs first (Surah 108, 103, 110, 112... up to Surah 2 last)
+  // Shortest Surahs first so smaller Surahs finish in seconds
   const sortedSurahs = [...surahs].sort(
     (a, b) => a.verses_count - b.verses_count
   );
@@ -410,7 +295,7 @@ export async function downloadSurahsOffline(
   const emitProgress = (force = false) => {
     if (isStale()) return;
     const now = Date.now();
-    if (!force && completedSurahs < totalSurahs && now - lastReportTime < 100) {
+    if (!force && completedVerses < totalVerses && now - lastReportTime < 100) {
       return;
     }
     lastReportTime = now;
@@ -458,97 +343,6 @@ export async function downloadSurahsOffline(
   try {
     emitProgress(true);
 
-    // Direct 114 full-Surah MP3 CDN path (zero metadata API roundtrips)
-    if (reciter.quranicAudioFolder) {
-      const webCache =
-        Platform.OS === 'web' && typeof caches !== 'undefined'
-          ? await caches.open(WEB_AUDIO_CACHE_NAME)
-          : null;
-
-      if (Platform.OS !== 'web') {
-        const dir = getNativeReciterDir(reciter.id);
-        if (!dir.exists) {
-          dir.create({ intermediates: true, idempotent: true });
-        }
-      }
-
-      const queue: Array<{
-        surahId: number;
-        versesCount: number;
-        url: string;
-      }> = [];
-      for (const surah of sortedSurahs) {
-        const url = resolveChapterAudioUrl(reciter.id, surah.id);
-        if (!url) continue;
-        const alreadyCached =
-          Platform.OS === 'web'
-            ? knownCachedUrls.has(url)
-            : getNativeChapterFile(reciter.id, surah.id).exists;
-        if (alreadyCached) {
-          knownOfflineSurahs.add(`${reciter.id}:${surah.id}`);
-          completedSurahs += 1;
-          completedVerses += surah.verses_count;
-        } else {
-          queue.push({
-            surahId: surah.id,
-            versesCount: surah.verses_count,
-            url,
-          });
-        }
-      }
-
-      if (queue.length === 0) {
-        emitProgress(true);
-        return 'completed';
-      }
-
-      emitProgress(true);
-
-      let nextIdx = 0;
-      const workerCount = Math.min(DOWNLOAD_WORKERS, queue.length);
-      await Promise.all(
-        Array.from({ length: workerCount }, async () => {
-          while (true) {
-            if (isStale()) return;
-            const idx = nextIdx++;
-            if (idx >= queue.length) return;
-            const item = queue[idx];
-
-            if (Platform.OS === 'web' && webCache) {
-              const mp3Resp = await fetchMp3WithFallback(
-                item.url,
-                effectiveSignal,
-                isStale
-              );
-              if (isStale()) return;
-              if (mp3Resp) {
-                await webCache.put(item.url, mp3Resp).catch(() => {});
-                knownCachedUrls.add(item.url);
-                knownOfflineSurahs.add(`${reciter.id}:${item.surahId}`);
-              }
-            } else {
-              const destFile = getNativeChapterFile(reciter.id, item.surahId);
-              await File.downloadFileAsync(item.url, destFile, {
-                idempotent: true,
-              }).catch(() => {});
-              if (isStale()) return;
-              if (destFile.exists) {
-                knownOfflineSurahs.add(`${reciter.id}:${item.surahId}`);
-              }
-            }
-
-            completedSurahs += 1;
-            completedVerses += item.versesCount;
-            emitProgress();
-          }
-        })
-      );
-
-      emitProgress(true);
-      return isStale() ? 'cancelled' : 'completed';
-    }
-
-    // Verse-by-verse EveryAyah fallback (Yasser Al-Dosari, Muhammad Ayyub)
     if (Platform.OS === 'web') {
       if (typeof caches === 'undefined') return 'cancelled';
       const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
@@ -573,10 +367,22 @@ export async function downloadSurahsOffline(
         }
       }
 
+      if (
+        sortedSurahs.some((s) => s.id > 1 && s.id !== 9) &&
+        !knownCachedUrls.has(resolveBismillahAudioUrl(reciter.id))
+      ) {
+        const bUrl = resolveBismillahAudioUrl(reciter.id);
+        if (!queue.some((q) => q.url === bUrl)) {
+          queue.unshift({ surahId: 1, url: bUrl });
+        }
+      }
+
       if (queue.length === 0) {
         emitProgress(true);
         return 'completed';
       }
+
+      emitProgress(true);
 
       let nextIdx = 0;
       const workerCount = Math.min(DOWNLOAD_WORKERS, queue.length);
@@ -587,14 +393,14 @@ export async function downloadSurahsOffline(
             const idx = nextIdx++;
             if (idx >= queue.length) return;
             const item = queue[idx];
-            const response = await fetchMp3WithFallback(
+
+            const response = await fetchStandardCorsMp3(
               item.url,
-              effectiveSignal,
-              isStale
+              effectiveSignal
             );
             if (isStale()) return;
 
-            if (response) {
+            if (response && response.ok) {
               await cache.put(item.url, response).catch(() => {});
               knownCachedUrls.add(item.url);
             }
@@ -698,16 +504,12 @@ export async function deleteSurahOffline(
   verseCount: number
 ): Promise<void> {
   if (verseCount <= 0) return;
-  knownOfflineSurahs.delete(`${reciterId}:${surahId}`);
-
-  const chapterUrl = resolveChapterAudioUrl(reciterId, surahId);
 
   if (Platform.OS === 'web') {
     if (typeof caches === 'undefined') return;
     try {
       const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
       const urls = getSurahAudioUrls(reciterId, surahId, verseCount);
-      if (chapterUrl) urls.push(chapterUrl);
       for (const u of urls) knownCachedUrls.delete(u);
       await Promise.all(urls.map((url) => cache.delete(url)));
     } catch {
@@ -717,8 +519,6 @@ export async function deleteSurahOffline(
   }
 
   try {
-    const chFile = getNativeChapterFile(reciterId, surahId);
-    if (chFile.exists) chFile.delete();
     for (let v = 1; v <= verseCount; v++) {
       const file = getNativeVerseFile(reciterId, surahId, v);
       if (file.exists) file.delete();
@@ -733,34 +533,20 @@ export async function deleteFullReciterOffline(
 ): Promise<void> {
   const reciter = getReciterById(reciterId);
 
-  for (const s of ALL_SURAHS) {
-    knownOfflineSurahs.delete(`${reciter.id}:${s.id}`);
-  }
-
   if (Platform.OS === 'web') {
     if (typeof caches === 'undefined') return;
     try {
       const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
       const keys = await cache.keys();
-      const everyAyahPrefix = `${reciter.baseUrl}/`;
-      const chapterPrefix = reciter.quranicAudioFolder
-        ? `https://download.quranicaudio.com/quran/${reciter.quranicAudioFolder}/`
-        : null;
+      const prefix = `${reciter.baseUrl}/`;
       for (const u of knownCachedUrls) {
-        if (
-          u.startsWith(everyAyahPrefix) ||
-          (chapterPrefix && u.startsWith(chapterPrefix))
-        ) {
+        if (u.startsWith(prefix)) {
           knownCachedUrls.delete(u);
         }
       }
       await Promise.all(
         keys
-          .filter(
-            (req) =>
-              req.url.startsWith(everyAyahPrefix) ||
-              (chapterPrefix ? req.url.startsWith(chapterPrefix) : false)
-          )
+          .filter((req) => req.url.startsWith(prefix))
           .map((req) => cache.delete(req))
       );
     } catch {
@@ -787,7 +573,7 @@ export async function getPlayableAudioUri(remoteUrl: string): Promise<string> {
         const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
         const cachedResponse =
           (await cache.match(remoteUrl)) ?? (await caches.match(remoteUrl));
-        if (cachedResponse) {
+        if (cachedResponse && cachedResponse.ok) {
           knownCachedUrls.add(remoteUrl);
           const blob = await cachedResponse.blob();
           if (blob.size > 0 && typeof URL !== 'undefined') {
