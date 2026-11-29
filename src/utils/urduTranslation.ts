@@ -2,13 +2,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { cleanTranslationText } from '@/utils/cleanTranslation';
 
-const STORAGE_KEY_PREFIX = 'quran-trans-urdu-';
+const STORAGE_KEY_PREFIX = 'quran-trans-urdu-v2-';
 
 const memoryCache = new Map<number, Record<number, string>>();
 const inFlightRequests = new Map<
   number,
   Promise<Record<number, string> | null>
 >();
+
+interface AlQuranCloudAyah {
+  numberInSurah: number;
+  text: string;
+}
 
 interface QuranApiVerse {
   chapter: number;
@@ -85,9 +90,39 @@ async function writeCachedUrduSurah(
   }
 }
 
-async function fetchSurahFromUrl(
-  url: string,
-  filterSurahId?: number
+async function fetchFromAlQuranCloud(
+  surahId: number
+): Promise<Record<number, string>> {
+  const res = await fetch(
+    `https://api.alquran.cloud/v1/surah/${surahId}/ur.jalandhry`
+  );
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const json = (await res.json()) as {
+    data?: { ayahs?: AlQuranCloudAyah[] };
+  };
+  const ayahs = Array.isArray(json?.data?.ayahs) ? json.data.ayahs : [];
+  const map: Record<number, string> = {};
+  for (const ayah of ayahs) {
+    if (
+      typeof ayah?.numberInSurah === 'number' &&
+      typeof ayah?.text === 'string'
+    ) {
+      const cleaned = cleanTranslationText(ayah.text);
+      if (cleaned.length > 0) {
+        map[ayah.numberInSurah] = cleaned;
+      }
+    }
+  }
+  if (Object.keys(map).length === 0) {
+    throw new Error('Empty Al-Quran Cloud Urdu payload');
+  }
+  return map;
+}
+
+async function fetchFromQuranApiFallback(
+  url: string
 ): Promise<Record<number, string>> {
   const res = await fetch(url);
   if (!res.ok) {
@@ -104,12 +139,6 @@ async function fetchSurahFromUrl(
       : [];
   const map: Record<number, string> = {};
   for (const item of list) {
-    if (
-      filterSurahId !== undefined &&
-      item?.chapter !== filterSurahId
-    ) {
-      continue;
-    }
     if (typeof item?.verse === 'number' && typeof item?.text === 'string') {
       const cleaned = cleanTranslationText(item.text);
       if (cleaned.length > 0) {
@@ -118,7 +147,7 @@ async function fetchSurahFromUrl(
     }
   }
   if (Object.keys(map).length === 0) {
-    throw new Error('Empty Urdu chapter payload');
+    throw new Error('Empty fallback Urdu payload');
   }
   return map;
 }
@@ -138,13 +167,12 @@ export async function getUrduSurahTranslation(
   const existing = inFlightRequests.get(surahId);
   if (existing) return existing;
 
-  const primaryUrl = `https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/urd-fatehmuhammadja/${surahId}.json`;
-  const fallbackChapterUrl = `https://raw.githubusercontent.com/fawazahmed0/quran-api/1/editions/urd-fatehmuhammadja/${surahId}.json`;
-  const fallbackFullUrl = `https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/urd-fatehmuhammadja.json`;
+  const jsDelivrSlugUrl = `https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/urd-fatehmuhammadja/${surahId}.json`;
+  const jsDelivrLegacyUrl = `https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/urd-fatehmuhammadjalandhry/${surahId}.json`;
 
-  const req = fetchSurahFromUrl(primaryUrl)
-    .catch(() => fetchSurahFromUrl(fallbackChapterUrl))
-    .catch(() => fetchSurahFromUrl(fallbackFullUrl, surahId))
+  const req = fetchFromAlQuranCloud(surahId)
+    .catch(() => fetchFromQuranApiFallback(jsDelivrSlugUrl))
+    .catch(() => fetchFromQuranApiFallback(jsDelivrLegacyUrl))
     .then(async (map) => {
       if (Object.keys(map).length === 0) return null;
       memoryCache.set(surahId, map);
