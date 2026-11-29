@@ -22,12 +22,16 @@ import { ZOOMED_FONT_SIZE } from '@/lib/storage';
 import {
   cancelReciterDownload,
   deleteFullReciterOffline,
+  deleteJuzAmmaOffline,
   deleteSurahOffline,
   downloadFullReciterOffline,
+  downloadJuzAmmaOffline,
   downloadSurahOffline,
-  type FullQuranDownloadProgress,
+  type DownloadScope,
   isFullReciterCached,
+  isJuzAmmaCached,
   isSurahCached,
+  type ScopedDownloadProgress,
 } from '@/utils/recitationAudio';
 import type {
   ReaderThemeMode,
@@ -115,17 +119,22 @@ export function ReaderSettingsSheet({
   const [surahCachedByReciter, setSurahCachedByReciter] = useState<
     Record<string, boolean>
   >({});
+  const [juzAmmaCachedByReciter, setJuzAmmaCachedByReciter] = useState<
+    Record<string, boolean>
+  >({});
   const [fullCachedByReciter, setFullCachedByReciter] = useState<
     Record<string, boolean>
   >({});
   const [activeDownload, setActiveDownload] = useState<{
     reciterId: string;
-    scope: 'surah' | 'full';
+    scope: DownloadScope;
   } | null>(null);
   const [downloadProgress, setDownloadProgress] =
-    useState<FullQuranDownloadProgress>({
-      surahIndex: 1,
-      totalSurahs: 114,
+    useState<ScopedDownloadProgress>({
+      completedVerses: 0,
+      totalVerses: 0,
+      completedSurahs: 0,
+      totalSurahs: 0,
       percent: 0,
     });
   const [downloadStatusText, setDownloadStatusText] = useState<string>('');
@@ -135,20 +144,24 @@ export function ReaderSettingsSheet({
   const refreshCachedStatus = useCallback(async () => {
     const entries = await Promise.all(
       RECITERS.map(async (r) => {
-        const [surahOk, fullOk] = await Promise.all([
+        const [surahOk, juzAmmaOk, fullOk] = await Promise.all([
           isSurahCached(r.id, targetSurah.id, targetSurah.versesCount),
+          isJuzAmmaCached(r.id),
           isFullReciterCached(r.id),
         ]);
-        return { id: r.id, surahOk, fullOk };
+        return { id: r.id, surahOk, juzAmmaOk, fullOk };
       })
     );
     const nextSurah: Record<string, boolean> = {};
+    const nextJuzAmma: Record<string, boolean> = {};
     const nextFull: Record<string, boolean> = {};
     for (const e of entries) {
       nextSurah[e.id] = e.surahOk;
+      nextJuzAmma[e.id] = e.juzAmmaOk;
       nextFull[e.id] = e.fullOk;
     }
     setSurahCachedByReciter(nextSurah);
+    setJuzAmmaCachedByReciter(nextJuzAmma);
     setFullCachedByReciter(nextFull);
   }, [targetSurah.id, targetSurah.versesCount]);
 
@@ -158,33 +171,70 @@ export function ReaderSettingsSheet({
     }
   }, [visible, activeTab, refreshCachedStatus]);
 
-  const handleDownloadSurah = useCallback(
-    async (targetReciterId: string) => {
+  const startScopedDownload = useCallback(
+    async (targetReciterId: string, scope: DownloadScope) => {
       if (activeDownload) return;
       const controller = new AbortController();
       abortControllerRef.current = controller;
-      setActiveDownload({ reciterId: targetReciterId, scope: 'surah' });
-      setDownloadProgress({ surahIndex: 1, totalSurahs: 1, percent: 0 });
+      setActiveDownload({ reciterId: targetReciterId, scope });
+      setDownloadProgress({
+        completedVerses: 0,
+        totalVerses: 0,
+        completedSurahs: 0,
+        totalSurahs: 0,
+        percent: 0,
+      });
       setDownloadStatusText('Starting download...');
+
+      const handleProgress = (progress: ScopedDownloadProgress) => {
+        if (controller.signal.aborted) return;
+        setDownloadProgress(progress);
+        if (scope === 'surah') {
+          setDownloadStatusText(
+            `${progress.completedVerses} / ${progress.totalVerses} verses (${progress.percent}%)`
+          );
+        } else {
+          setDownloadStatusText(
+            `${progress.completedVerses.toLocaleString()} / ${progress.totalVerses.toLocaleString()} verses • ${progress.completedSurahs} Surahs ready`
+          );
+        }
+      };
+
       try {
-        await downloadSurahOffline(
-          targetReciterId,
-          targetSurah.id,
-          targetSurah.versesCount,
-          (pct) => {
-            if (controller.signal.aborted) return;
-            setDownloadProgress({ surahIndex: 1, totalSurahs: 1, percent: pct });
-            setDownloadStatusText(`Downloading ${targetSurah.name} (${pct}%)...`);
-          },
-          controller.signal
-        );
+        if (scope === 'surah') {
+          await downloadSurahOffline(
+            targetReciterId,
+            targetSurah.id,
+            targetSurah.versesCount,
+            handleProgress,
+            controller.signal
+          );
+        } else if (scope === 'juz_amma') {
+          await downloadJuzAmmaOffline(
+            targetReciterId,
+            handleProgress,
+            controller.signal
+          );
+        } else {
+          await downloadFullReciterOffline(
+            targetReciterId,
+            handleProgress,
+            controller.signal
+          );
+        }
       } catch {
         // Ignore partial failure; cached ayahs remain intact
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
           setActiveDownload(null);
-          setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+          setDownloadProgress({
+            completedVerses: 0,
+            totalVerses: 0,
+            completedSurahs: 0,
+            totalSurahs: 0,
+            percent: 0,
+          });
           setDownloadStatusText('');
           refreshCachedStatus();
         }
@@ -193,53 +243,23 @@ export function ReaderSettingsSheet({
     [
       activeDownload,
       targetSurah.id,
-      targetSurah.name,
       targetSurah.versesCount,
       refreshCachedStatus,
     ]
   );
 
-  const handleDownloadFull = useCallback(
-    async (targetReciterId: string) => {
-      if (activeDownload) return;
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-      setActiveDownload({ reciterId: targetReciterId, scope: 'full' });
-      setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
-      setDownloadStatusText('Starting download...');
-      try {
-        await downloadFullReciterOffline(
-          targetReciterId,
-          (progress) => {
-            if (controller.signal.aborted) return;
-            setDownloadProgress(progress);
-            setDownloadStatusText(
-              `Downloading ${progress.surahIndex}/${progress.totalSurahs} Surahs (${progress.percent}%)...`
-            );
-          },
-          controller.signal
-        );
-      } catch {
-        // Ignore partial failure; cached ayahs remain intact
-      } finally {
-        if (abortControllerRef.current === controller) {
-          abortControllerRef.current = null;
-          setActiveDownload(null);
-          setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
-          setDownloadStatusText('');
-          refreshCachedStatus();
-        }
-      }
-    },
-    [activeDownload, refreshCachedStatus]
-  );
-
   const handleCancelDownload = useCallback(
-    (targetReciterId: string, scope: 'surah' | 'full') => {
+    (targetReciterId: string, scope: DownloadScope) => {
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
       setActiveDownload(null);
-      setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+      setDownloadProgress({
+        completedVerses: 0,
+        totalVerses: 0,
+        completedSurahs: 0,
+        totalSurahs: 0,
+        percent: 0,
+      });
       setDownloadStatusText('');
       cancelReciterDownload(targetReciterId, scope);
       refreshCachedStatus();
@@ -257,6 +277,14 @@ export function ReaderSettingsSheet({
       refreshCachedStatus();
     },
     [targetSurah.id, targetSurah.versesCount, refreshCachedStatus]
+  );
+
+  const handleDeleteJuzAmma = useCallback(
+    async (targetReciterId: string) => {
+      await deleteJuzAmmaOffline(targetReciterId);
+      refreshCachedStatus();
+    },
+    [refreshCachedStatus]
   );
 
   const handleDeleteFull = useCallback(
@@ -905,6 +933,9 @@ export function ReaderSettingsSheet({
                 {RECITERS.map((reciter) => {
                   const selected = reciterId === reciter.id;
                   const isSurahReady = Boolean(surahCachedByReciter[reciter.id]);
+                  const isJuzAmmaReady = Boolean(
+                    juzAmmaCachedByReciter[reciter.id]
+                  );
                   const isFullReady = Boolean(fullCachedByReciter[reciter.id]);
                   const isDownloadingThis =
                     activeDownload?.reciterId === reciter.id;
@@ -1028,7 +1059,7 @@ export function ReaderSettingsSheet({
                           </View>
                         ) : (
                           <View style={styles.offlineDualActions}>
-                            {/* 1. Single Surah Download */}
+                            {/* 1. Current Surah */}
                             {isSurahReady ? (
                               <View style={styles.offlineActionsRow}>
                                 <View style={styles.offlineCachedBadge}>
@@ -1061,7 +1092,9 @@ export function ReaderSettingsSheet({
                               </View>
                             ) : (
                               <Pressable
-                                onPress={() => handleDownloadSurah(reciter.id)}
+                                onPress={() =>
+                                  startScopedDownload(reciter.id, 'surah')
+                                }
                                 disabled={anotherDownloading}
                                 style={[
                                   styles.offlineDownloadBtn,
@@ -1079,12 +1112,70 @@ export function ReaderSettingsSheet({
                                     { color: theme.accent },
                                   ]}
                                 >
-                                  Download {targetSurah.name}
+                                  {targetSurah.name}
                                 </Text>
                               </Pressable>
                             )}
 
-                            {/* 2. Full Qur'an (All 114 Surahs) Download */}
+                            {/* 2. Juz Amma (78–114) */}
+                            {isJuzAmmaReady ? (
+                              <View style={styles.offlineActionsRow}>
+                                <View style={styles.offlineCachedBadge}>
+                                  <Ionicons
+                                    name="checkmark-circle"
+                                    size={15}
+                                    color={theme.accent}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.offlineStatusText,
+                                      { color: theme.accent },
+                                    ]}
+                                  >
+                                    Juz Amma (78–114) Downloaded ✓
+                                  </Text>
+                                </View>
+                                <Pressable
+                                  onPress={() => handleDeleteJuzAmma(reciter.id)}
+                                  hitSlop={8}
+                                  accessibilityLabel={`Remove Juz Amma offline audio for ${reciter.name}`}
+                                  style={styles.offlineDeleteBtn}
+                                >
+                                  <Ionicons
+                                    name="trash-outline"
+                                    size={15}
+                                    color={theme.textSecondary}
+                                  />
+                                </Pressable>
+                              </View>
+                            ) : (
+                              <Pressable
+                                onPress={() =>
+                                  startScopedDownload(reciter.id, 'juz_amma')
+                                }
+                                disabled={anotherDownloading}
+                                style={[
+                                  styles.offlineDownloadBtn,
+                                  { opacity: anotherDownloading ? 0.45 : 1 },
+                                ]}
+                              >
+                                <Ionicons
+                                  name="bookmark-outline"
+                                  size={15}
+                                  color={theme.textSecondary}
+                                />
+                                <Text
+                                  style={[
+                                    styles.offlineStatusText,
+                                    { color: theme.textSecondary },
+                                  ]}
+                                >
+                                  Juz Amma (78–114)
+                                </Text>
+                              </Pressable>
+                            )}
+
+                            {/* 3. All 114 Surahs */}
                             {isFullReady ? (
                               <View style={styles.offlineActionsRow}>
                                 <View style={styles.offlineCachedBadge}>
@@ -1117,7 +1208,9 @@ export function ReaderSettingsSheet({
                               </View>
                             ) : (
                               <Pressable
-                                onPress={() => handleDownloadFull(reciter.id)}
+                                onPress={() =>
+                                  startScopedDownload(reciter.id, 'full')
+                                }
                                 disabled={anotherDownloading}
                                 style={[
                                   styles.offlineDownloadBtn,
@@ -1135,7 +1228,7 @@ export function ReaderSettingsSheet({
                                     { color: theme.textSecondary },
                                   ]}
                                 >
-                                  Download All (114 Surahs)
+                                  All 114 Surahs
                                 </Text>
                               </Pressable>
                             )}
