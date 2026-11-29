@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -127,6 +128,7 @@ export function ReaderSettingsSheet({
       totalSurahs: 114,
       percent: 0,
     });
+  const [downloadStatusText, setDownloadStatusText] = useState<string>('');
   const abortControllerRef = useRef<AbortController | null>(null);
   const isZoomedIn = fontSize >= ZOOMED_FONT_SIZE;
 
@@ -163,13 +165,17 @@ export function ReaderSettingsSheet({
       abortControllerRef.current = controller;
       setActiveDownload({ reciterId: targetReciterId, scope: 'surah' });
       setDownloadProgress({ surahIndex: 1, totalSurahs: 1, percent: 0 });
+      setDownloadStatusText('Starting download...');
       try {
         await downloadSurahOffline(
           targetReciterId,
           targetSurah.id,
           targetSurah.versesCount,
-          (pct) =>
-            setDownloadProgress({ surahIndex: 1, totalSurahs: 1, percent: pct }),
+          (pct) => {
+            if (controller.signal.aborted) return;
+            setDownloadProgress({ surahIndex: 1, totalSurahs: 1, percent: pct });
+            setDownloadStatusText(`Downloading ${targetSurah.name} (${pct}%)...`);
+          },
           controller.signal
         );
       } catch {
@@ -177,13 +183,20 @@ export function ReaderSettingsSheet({
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
+          setActiveDownload(null);
+          setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+          setDownloadStatusText('');
+          refreshCachedStatus();
         }
-        setActiveDownload(null);
-        setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
-        refreshCachedStatus();
       }
     },
-    [activeDownload, targetSurah.id, targetSurah.versesCount, refreshCachedStatus]
+    [
+      activeDownload,
+      targetSurah.id,
+      targetSurah.name,
+      targetSurah.versesCount,
+      refreshCachedStatus,
+    ]
   );
 
   const handleDownloadFull = useCallback(
@@ -193,10 +206,17 @@ export function ReaderSettingsSheet({
       abortControllerRef.current = controller;
       setActiveDownload({ reciterId: targetReciterId, scope: 'full' });
       setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+      setDownloadStatusText('Starting download...');
       try {
         await downloadFullReciterOffline(
           targetReciterId,
-          (progress) => setDownloadProgress(progress),
+          (progress) => {
+            if (controller.signal.aborted) return;
+            setDownloadProgress(progress);
+            setDownloadStatusText(
+              `Downloading ${progress.surahIndex}/${progress.totalSurahs} Surahs (${progress.percent}%)...`
+            );
+          },
           controller.signal
         );
       } catch {
@@ -204,10 +224,11 @@ export function ReaderSettingsSheet({
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
+          setActiveDownload(null);
+          setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+          setDownloadStatusText('');
+          refreshCachedStatus();
         }
-        setActiveDownload(null);
-        setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
-        refreshCachedStatus();
       }
     },
     [activeDownload, refreshCachedStatus]
@@ -215,11 +236,12 @@ export function ReaderSettingsSheet({
 
   const handleCancelDownload = useCallback(
     (targetReciterId: string, scope: 'surah' | 'full') => {
-      cancelReciterDownload(targetReciterId, scope);
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
       setActiveDownload(null);
       setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+      setDownloadStatusText('');
+      cancelReciterDownload(targetReciterId, scope);
       refreshCachedStatus();
     },
     [refreshCachedStatus]
@@ -332,6 +354,7 @@ export function ReaderSettingsSheet({
             style={styles.scrollBody}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="always"
           >
             {activeTab === 'display' && (
               <>
@@ -902,6 +925,7 @@ export function ReaderSettingsSheet({
                     >
                       <Pressable
                         onPress={() => onReciterChange(reciter.id)}
+                        disabled={isDownloadingThis}
                         style={styles.reciterTopRow}
                       >
                         <View style={styles.reciterTextWrap}>
@@ -947,16 +971,20 @@ export function ReaderSettingsSheet({
                         {isDownloadingThis ? (
                           <View style={styles.offlineProgressWrap}>
                             <View style={styles.offlineProgressHeader}>
-                              <Text
-                                style={[
-                                  styles.offlineStatusText,
-                                  { color: theme.accent },
-                                ]}
-                              >
-                                {activeDownload.scope === 'surah'
-                                  ? `Downloading ${targetSurah.name} (${downloadProgress.percent}%)...`
-                                  : `Downloading ${downloadProgress.surahIndex}/${downloadProgress.totalSurahs} Surahs (${downloadProgress.percent}%)...`}
-                              </Text>
+                              <View style={styles.offlineSpinnerRow}>
+                                <ActivityIndicator
+                                  size="small"
+                                  color={theme.accent}
+                                />
+                                <Text
+                                  style={[
+                                    styles.offlineStatusText,
+                                    { color: theme.accent },
+                                  ]}
+                                >
+                                  {downloadStatusText || 'Starting download...'}
+                                </Text>
+                              </View>
                               <Pressable
                                 onPress={(e) => {
                                   e?.stopPropagation?.();
@@ -1341,6 +1369,13 @@ const styles = StyleSheet.create({
   },
   offlineDualActions: {
     gap: 6,
+  },
+  offlineSpinnerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    paddingRight: 8,
   },
   offlineCancelBtn: {
     borderWidth: 1,
