@@ -1,0 +1,1021 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { READER_THEMES, type ReaderTheme } from '@/constants/readerThemes';
+import {
+  PLAYBACK_SPEEDS,
+  type PlaybackSpeed,
+  RECITERS,
+} from '@/constants/reciters';
+import { ZOOMED_FONT_SIZE } from '@/lib/storage';
+import type {
+  ReaderThemeMode,
+  ReadingLayout,
+  ScriptMode,
+} from '@/types/quran';
+
+type SettingsTab = 'display' | 'text' | 'audio';
+
+interface ReaderSettingsSheetProps {
+  visible: boolean;
+  onClose: () => void;
+  theme: ReaderTheme;
+  themeMode: ReaderThemeMode;
+  onThemeChange: (mode: ReaderThemeMode) => void;
+  fontSize: number;
+  onZoomChange: (level: 'normal' | 'large') => void;
+  readingLayout: ReadingLayout;
+  onLayoutChange: (layout: ReadingLayout) => void;
+  keepScreenAwake: boolean;
+  onKeepScreenAwakeChange: (enabled: boolean) => void;
+  scriptMode: ScriptMode;
+  onScriptChange: (mode: ScriptMode) => void;
+  showTransliteration: boolean;
+  onShowTransliterationChange: (enabled: boolean) => void;
+  showTranslation: boolean;
+  onShowTranslationChange: (enabled: boolean) => void;
+  tajweedEnabled: boolean;
+  onTajweedEnabledChange: (enabled: boolean) => void;
+  reciterId: string;
+  onReciterChange: (id: string) => void;
+  playbackSpeed: PlaybackSpeed;
+  onPlaybackSpeedChange: (speed: PlaybackSpeed) => void;
+}
+
+const THEME_PREVIEW_CARDS: {
+  mode: ReaderThemeMode;
+  label: string;
+  bg: string;
+  fg: string;
+}[] = [
+  { mode: 'light', label: 'Light', bg: '#FAF8F5', fg: '#1A1A1A' },
+  { mode: 'sepia', label: 'Paper', bg: '#F4ECD8', fg: '#3B2F23' },
+  { mode: 'dark', label: 'Dark', bg: '#000000', fg: '#F4F4F4' },
+];
+
+export function ReaderSettingsSheet({
+  visible,
+  onClose,
+  theme,
+  themeMode,
+  onThemeChange,
+  fontSize,
+  onZoomChange,
+  readingLayout,
+  onLayoutChange,
+  keepScreenAwake,
+  onKeepScreenAwakeChange,
+  scriptMode,
+  onScriptChange,
+  showTransliteration,
+  onShowTransliterationChange,
+  showTranslation,
+  onShowTranslationChange,
+  tajweedEnabled,
+  onTajweedEnabledChange,
+  reciterId,
+  onReciterChange,
+  playbackSpeed,
+  onPlaybackSpeedChange,
+}: ReaderSettingsSheetProps) {
+  const insets = useSafeAreaInsets();
+  const [activeTab, setActiveTab] = useState<SettingsTab>('display');
+  const isZoomedIn = fontSize >= ZOOMED_FONT_SIZE;
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View style={styles.overlay}>
+        <Pressable style={styles.backdrop} onPress={onClose} />
+
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+              paddingBottom: Math.max(insets.bottom + 16, 24),
+            },
+          ]}
+        >
+          {/* Drag Handle & Sheet Header */}
+          <View style={styles.handleBarWrapper}>
+            <View
+              style={[styles.handleBar, { backgroundColor: theme.border }]}
+            />
+          </View>
+
+          <View style={styles.sheetHeader}>
+            <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
+              Reading Settings
+            </Text>
+            <Pressable
+              onPress={onClose}
+              hitSlop={10}
+              style={[
+                styles.closeBtn,
+                { backgroundColor: theme.surfaceElevated },
+              ]}
+            >
+              <Ionicons name="close" size={18} color={theme.textSecondary} />
+            </Pressable>
+          </View>
+
+          {/* 3 Pill Tabs: Display | Text | Audio */}
+          <View
+            style={[
+              styles.tabsContainer,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            {(
+              [
+                { key: 'display', label: 'Display' },
+                { key: 'text', label: 'Text' },
+                { key: 'audio', label: 'Audio' },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  onPress={() => setActiveTab(tab.key)}
+                  style={[
+                    styles.tabPill,
+                    active && { backgroundColor: theme.accent },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.tabPillText,
+                      { color: active ? '#FFFFFF' : theme.textSecondary },
+                    ]}
+                  >
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <ScrollView
+            style={styles.scrollBody}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {activeTab === 'display' && (
+              <>
+                {/* Themes: 3 Visual Preview Cards */}
+                <Text
+                  style={[styles.sectionLabel, { color: theme.textSecondary }]}
+                >
+                  THEME
+                </Text>
+                <View style={styles.themeGrid}>
+                  {THEME_PREVIEW_CARDS.map((card) => {
+                    const selected = themeMode === card.mode;
+                    const accentColor = READER_THEMES[card.mode].accent;
+                    return (
+                      <Pressable
+                        key={card.mode}
+                        onPress={() => onThemeChange(card.mode)}
+                        style={[
+                          styles.themeCard,
+                          {
+                            backgroundColor: card.bg,
+                            borderColor: selected ? accentColor : theme.border,
+                            borderWidth: selected ? 2 : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.themePreviewArabic,
+                            { color: card.fg, fontFamily: 'UthmaniHafs' },
+                          ]}
+                        >
+                          بِسْمِ اللَّهِ
+                        </Text>
+                        <Text
+                          style={[
+                            styles.themeCardLabel,
+                            {
+                              color: selected ? accentColor : card.fg,
+                              fontWeight: selected ? '700' : '500',
+                            },
+                          ]}
+                        >
+                          {card.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {/* Text Size: Normal | Large */}
+                <Text
+                  style={[styles.sectionLabel, { color: theme.textSecondary }]}
+                >
+                  TEXT SIZE
+                </Text>
+                <View
+                  style={[
+                    styles.segmentedRow,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <Pressable
+                    onPress={() => onZoomChange('normal')}
+                    style={[
+                      styles.segmentItem,
+                      !isZoomedIn && { backgroundColor: theme.accent },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentItemText,
+                        {
+                          color: !isZoomedIn ? '#FFFFFF' : theme.textSecondary,
+                        },
+                      ]}
+                    >
+                      Normal
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => onZoomChange('large')}
+                    style={[
+                      styles.segmentItem,
+                      isZoomedIn && { backgroundColor: theme.accent },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentItemText,
+                        { color: isZoomedIn ? '#FFFFFF' : theme.textSecondary },
+                      ]}
+                    >
+                      Large
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {/* Reading Mode: List | Pages */}
+                <Text
+                  style={[styles.sectionLabel, { color: theme.textSecondary }]}
+                >
+                  READING MODE
+                </Text>
+                <View style={styles.modeGrid}>
+                  <Pressable
+                    onPress={() => onLayoutChange('list')}
+                    style={[
+                      styles.modeCard,
+                      {
+                        backgroundColor:
+                          readingLayout === 'list'
+                            ? theme.accentSoft
+                            : theme.surfaceElevated,
+                        borderColor:
+                          readingLayout === 'list'
+                            ? theme.accent
+                            : theme.border,
+                        borderWidth: readingLayout === 'list' ? 2 : 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="list-outline"
+                      size={22}
+                      color={
+                        readingLayout === 'list'
+                          ? theme.accent
+                          : theme.textPrimary
+                      }
+                    />
+                    <Text
+                      style={[
+                        styles.modeTitle,
+                        {
+                          color:
+                            readingLayout === 'list'
+                              ? theme.accent
+                              : theme.textPrimary,
+                        },
+                      ]}
+                    >
+                      List
+                    </Text>
+                    <Text
+                      style={[
+                        styles.modeSubtitle,
+                        { color: theme.textSecondary },
+                      ]}
+                    >
+                      Vertical scroll
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => onLayoutChange('pages')}
+                    style={[
+                      styles.modeCard,
+                      {
+                        backgroundColor:
+                          readingLayout === 'pages'
+                            ? theme.accentSoft
+                            : theme.surfaceElevated,
+                        borderColor:
+                          readingLayout === 'pages'
+                            ? theme.accent
+                            : theme.border,
+                        borderWidth: readingLayout === 'pages' ? 2 : 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="book-outline"
+                      size={22}
+                      color={
+                        readingLayout === 'pages'
+                          ? theme.accent
+                          : theme.textPrimary
+                      }
+                    />
+                    <Text
+                      style={[
+                        styles.modeTitle,
+                        {
+                          color:
+                            readingLayout === 'pages'
+                              ? theme.accent
+                              : theme.textPrimary,
+                        },
+                      ]}
+                    >
+                      Pages
+                    </Text>
+                    <Text
+                      style={[
+                        styles.modeSubtitle,
+                        { color: theme.textSecondary },
+                      ]}
+                    >
+                      RTL Mushaf book
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {/* Keep Screen On */}
+                <View
+                  style={[
+                    styles.switchRow,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.switchTextWrap}>
+                    <Text
+                      style={[styles.switchTitle, { color: theme.textPrimary }]}
+                    >
+                      Keep screen on while reading
+                    </Text>
+                    <Text
+                      style={[
+                        styles.switchSubtitle,
+                        { color: theme.textSecondary },
+                      ]}
+                    >
+                      Prevents screen from dimming or locking
+                    </Text>
+                  </View>
+                  <Switch
+                    value={keepScreenAwake}
+                    onValueChange={onKeepScreenAwakeChange}
+                    trackColor={{
+                      false: theme.border,
+                      true: theme.accent,
+                    }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+              </>
+            )}
+
+            {activeTab === 'text' && (
+              <>
+                {/* Arabic Script: Uthmani | Indo-Pak */}
+                <Text
+                  style={[styles.sectionLabel, { color: theme.textSecondary }]}
+                >
+                  ARABIC SCRIPT
+                </Text>
+                <View
+                  style={[
+                    styles.segmentedRow,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <Pressable
+                    onPress={() => onScriptChange('uthmani')}
+                    style={[
+                      styles.segmentItem,
+                      scriptMode === 'uthmani' && {
+                        backgroundColor: theme.accent,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentItemText,
+                        {
+                          color:
+                            scriptMode === 'uthmani'
+                              ? '#FFFFFF'
+                              : theme.textSecondary,
+                        },
+                      ]}
+                    >
+                      Uthmani
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => onScriptChange('indopak')}
+                    style={[
+                      styles.segmentItem,
+                      scriptMode === 'indopak' && {
+                        backgroundColor: theme.accent,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentItemText,
+                        {
+                          color:
+                            scriptMode === 'indopak'
+                              ? '#FFFFFF'
+                              : theme.textSecondary,
+                        },
+                      ]}
+                    >
+                      Indo-Pak
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {/* Tajweed Colors Toggle + Color Key */}
+                <View
+                  style={[
+                    styles.switchRow,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.switchTextWrap}>
+                    <Text
+                      style={[styles.switchTitle, { color: theme.textPrimary }]}
+                    >
+                      Tajweed Colors
+                    </Text>
+                    <Text
+                      style={[
+                        styles.switchSubtitle,
+                        { color: theme.textSecondary },
+                      ]}
+                    >
+                      Color-coded pronunciation rules (Uthmani & Indo-Pak)
+                    </Text>
+                  </View>
+                  <Switch
+                    value={tajweedEnabled}
+                    onValueChange={onTajweedEnabledChange}
+                    trackColor={{
+                      false: theme.border,
+                      true: theme.accent,
+                    }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+
+                {tajweedEnabled && (
+                  <View
+                    style={[
+                      styles.tajweedLegendCard,
+                      {
+                        backgroundColor: theme.surfaceElevated,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.tajweedLegendTitle,
+                        { color: theme.textSecondary },
+                      ]}
+                    >
+                      TAJWEED COLOR KEY
+                    </Text>
+                    <View style={styles.tajweedLegendGrid}>
+                      {[
+                        {
+                          label: 'Ghunnah / Ikhfa',
+                          color: theme.mode === 'dark' ? '#4ADE80' : '#16A34A',
+                        },
+                        {
+                          label: 'Idgham',
+                          color: theme.mode === 'dark' ? '#2DD4BF' : '#0D9488',
+                        },
+                        {
+                          label: 'Qalqalah',
+                          color: theme.mode === 'dark' ? '#FBBF24' : '#D97706',
+                        },
+                        {
+                          label: 'Madd (2–4)',
+                          color: theme.mode === 'dark' ? '#60A5FA' : '#2563EB',
+                        },
+                        {
+                          label: 'Madd (4–6)',
+                          color: theme.mode === 'dark' ? '#C084FC' : '#9333EA',
+                        },
+                        {
+                          label: 'Silent / Wasl',
+                          color: theme.mode === 'dark' ? '#6B7280' : '#9CA3AF',
+                        },
+                      ].map((item) => (
+                        <View
+                          key={item.label}
+                          style={[
+                            styles.tajweedLegendPill,
+                            {
+                              backgroundColor: theme.surface,
+                              borderColor: theme.border,
+                            },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.tajweedLegendDot,
+                              { backgroundColor: item.color },
+                            ]}
+                          />
+                          <Text
+                            style={[
+                              styles.tajweedLegendLabel,
+                              { color: theme.textPrimary },
+                            ]}
+                          >
+                            {item.label}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                )}
+
+                <Text
+                  style={[styles.sectionLabel, { color: theme.textSecondary }]}
+                >
+                  STUDY AIDS (LIST MODE)
+                </Text>
+
+                {/* Transliteration Toggle */}
+                <View
+                  style={[
+                    styles.switchRow,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.switchTextWrap}>
+                    <Text
+                      style={[styles.switchTitle, { color: theme.textPrimary }]}
+                    >
+                      Transliteration
+                    </Text>
+                    <Text
+                      style={[
+                        styles.switchSubtitle,
+                        { color: theme.textSecondary },
+                      ]}
+                    >
+                      Phonetic pronunciation below Arabic
+                    </Text>
+                  </View>
+                  <Switch
+                    value={showTransliteration}
+                    onValueChange={onShowTransliterationChange}
+                    trackColor={{
+                      false: theme.border,
+                      true: theme.accent,
+                    }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+
+                {/* English Translation Toggle */}
+                <View
+                  style={[
+                    styles.switchRow,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.switchTextWrap}>
+                    <Text
+                      style={[styles.switchTitle, { color: theme.textPrimary }]}
+                    >
+                      Translation (English)
+                    </Text>
+                    <Text
+                      style={[
+                        styles.switchSubtitle,
+                        { color: theme.textSecondary },
+                      ]}
+                    >
+                      Sahih International
+                    </Text>
+                  </View>
+                  <Switch
+                    value={showTranslation}
+                    onValueChange={onShowTranslationChange}
+                    trackColor={{
+                      false: theme.border,
+                      true: theme.accent,
+                    }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+              </>
+            )}
+
+            {activeTab === 'audio' && (
+              <>
+                <Text
+                  style={[styles.sectionLabel, { color: theme.textSecondary }]}
+                >
+                  PLAYBACK SPEED
+                </Text>
+                <View
+                  style={[
+                    styles.segmentedRow,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  {PLAYBACK_SPEEDS.map((speed) => {
+                    const active = playbackSpeed === speed;
+                    return (
+                      <Pressable
+                        key={speed}
+                        onPress={() => onPlaybackSpeedChange(speed)}
+                        style={[
+                          styles.segmentItem,
+                          active && { backgroundColor: theme.accent },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentItemText,
+                            { color: active ? '#FFFFFF' : theme.textSecondary },
+                          ]}
+                        >
+                          {speed}x
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Text
+                  style={[styles.sectionLabel, { color: theme.textSecondary }]}
+                >
+                  RECITER
+                </Text>
+
+                {RECITERS.map((reciter) => {
+                  const selected = reciterId === reciter.id;
+                  return (
+                    <Pressable
+                      key={reciter.id}
+                      onPress={() => onReciterChange(reciter.id)}
+                      style={[
+                        styles.reciterCard,
+                        {
+                          backgroundColor: selected
+                            ? theme.accentSoft
+                            : theme.surfaceElevated,
+                          borderColor: selected ? theme.accent : theme.border,
+                        },
+                      ]}
+                    >
+                      <View style={styles.reciterTextWrap}>
+                        <Text
+                          style={[
+                            styles.reciterName,
+                            {
+                              color: selected
+                                ? theme.accent
+                                : theme.textPrimary,
+                            },
+                          ]}
+                        >
+                          {reciter.name}
+                          {reciter.arabicName ? `  •  ${reciter.arabicName}` : ''}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.reciterStyle,
+                            { color: theme.textSecondary },
+                          ]}
+                        >
+                          {reciter.origin}
+                        </Text>
+                      </View>
+                      {selected && (
+                        <Ionicons
+                          name="checkmark"
+                          size={18}
+                          color={theme.accent}
+                        />
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </>
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.42)',
+  },
+  sheet: {
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderTopWidth: 1,
+    paddingHorizontal: 18,
+    maxHeight: '82%',
+  },
+  handleBarWrapper: {
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  handleBar: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  sheetTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  closeBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  tabsContainer: {
+    flexDirection: 'row',
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 3,
+    marginBottom: 14,
+  },
+  tabPill: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  tabPillText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  scrollBody: {
+    flexGrow: 0,
+  },
+  scrollContent: {
+    paddingBottom: 8,
+    gap: 10,
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    marginTop: 6,
+  },
+  themeGrid: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  themeCard: {
+    flex: 1,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    gap: 4,
+  },
+  themePreviewArabic: {
+    fontSize: 18,
+    lineHeight: 34,
+  },
+  themeCardLabel: {
+    fontSize: 12,
+  },
+  segmentedRow: {
+    flexDirection: 'row',
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 3,
+  },
+  segmentItem: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  segmentItemText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  modeGrid: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  modeCard: {
+    flex: 1,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    gap: 3,
+  },
+  modeIcon: {
+    fontSize: 20,
+  },
+  modeTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  modeSubtitle: {
+    fontSize: 11,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  switchTextWrap: {
+    flex: 1,
+  },
+  switchTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  switchSubtitle: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  audioHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  comingSoonPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  comingSoonText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  reciterCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  reciterTextWrap: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  reciterName: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  reciterStyle: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  reciterCheck: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  tajweedLegendCard: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  tajweedLegendTitle: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+  },
+  tajweedLegendGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  tajweedLegendPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  tajweedLegendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  tajweedLegendLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+});
