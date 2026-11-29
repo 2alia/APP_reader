@@ -12,12 +12,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { OfflineAudioManagerModal } from '@/components/OfflineAudioManagerModal';
 import { ReaderSettingsSheet } from '@/components/ReaderSettingsSheet';
 import { type PlaybackSpeed } from '@/constants/reciters';
 import { READER_THEMES } from '@/constants/readerThemes';
 import { ALL_SURAHS } from '@/data/quran';
-import { isSurahCached } from '@/utils/recitationAudio';
 import {
   DEFAULT_SETTINGS,
   loadBookmarks,
@@ -61,18 +59,6 @@ export default function SurahIndexScreen() {
   const [homeTab, setHomeTab] = useState<'surahs' | 'bookmarks'>('surahs');
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [audioManagerOpen, setAudioManagerOpen] = useState(false);
-  const [cachedSurahs, setCachedSurahs] = useState<Record<number, boolean>>({});
-
-  const refreshCachedSurahs = useCallback(async (reciterId: string) => {
-    const entries = await Promise.all(
-      ALL_SURAHS.map(async (s) => {
-        const cached = await isSurahCached(reciterId, s.id, s.verses_count);
-        return [s.id, cached] as const;
-      })
-    );
-    setCachedSurahs(Object.fromEntries(entries));
-  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -88,12 +74,11 @@ export default function SurahIndexScreen() {
         setLastRead(savedLastRead);
         setSettings(loadedSettings);
         setBookmarks(loadedBookmarks);
-        refreshCachedSurahs(loadedSettings.reciterId);
       })();
       return () => {
         active = false;
       };
-    }, [refreshCachedSurahs])
+    }, [])
   );
 
   const theme = READER_THEMES[settings.themeMode];
@@ -277,73 +262,52 @@ export default function SurahIndexScreen() {
     </Pressable>
   );
 
-  const renderSurahItem = ({ item }: { item: Surah }) => {
-    const isCached = Boolean(cachedSurahs[item.id]);
-    return (
-      <Pressable
-        onPress={() => openSurah(item.id)}
-        style={({ pressed }) => [
-          styles.surahCard,
+  const renderSurahItem = ({ item }: { item: Surah }) => (
+    <Pressable
+      onPress={() => openSurah(item.id)}
+      style={({ pressed }) => [
+        styles.surahCard,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.border,
+          opacity: pressed ? 0.78 : 1,
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.numberBadge,
+          { backgroundColor: theme.accentSoft, borderColor: theme.accent },
+        ]}
+      >
+        <Text style={[styles.numberText, { color: theme.accent }]}>
+          {item.id}
+        </Text>
+      </View>
+
+      <View style={styles.surahInfo}>
+        <Text style={[styles.surahNameEn, { color: theme.textPrimary }]}>
+          {item.name_simple}
+        </Text>
+        <Text style={[styles.surahMeta, { color: theme.textSecondary }]}>
+          {item.translated_name} • {formatRevelationPlace(item.revelation_place)} •{' '}
+          {item.verses_count} verses
+        </Text>
+      </View>
+
+      <Text
+        style={[
+          styles.surahNameAr,
           {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            opacity: pressed ? 0.78 : 1,
+            color: theme.textPrimary,
+            fontFamily: 'UthmaniHafs',
           },
         ]}
       >
-        <View
-          style={[
-            styles.numberBadge,
-            { backgroundColor: theme.accentSoft, borderColor: theme.accent },
-          ]}
-        >
-          <Text style={[styles.numberText, { color: theme.accent }]}>
-            {item.id}
-          </Text>
-        </View>
-
-        <View style={styles.surahInfo}>
-          <Text style={[styles.surahNameEn, { color: theme.textPrimary }]}>
-            {item.name_simple}
-          </Text>
-          <Text style={[styles.surahMeta, { color: theme.textSecondary }]}>
-            {item.translated_name} • {formatRevelationPlace(item.revelation_place)} •{' '}
-            {item.verses_count} verses
-          </Text>
-        </View>
-
-        <View style={styles.surahRightGroup}>
-          <Text
-            style={[
-              styles.surahNameAr,
-              {
-                color: theme.textPrimary,
-                fontFamily: 'UthmaniHafs',
-              },
-            ]}
-          >
-            {item.name_arabic}
-          </Text>
-          <Pressable
-            onPress={() => setAudioManagerOpen(true)}
-            hitSlop={8}
-            accessibilityLabel={
-              isCached
-                ? `${item.name_simple} downloaded for offline`
-                : `Download ${item.name_simple} for offline`
-            }
-            style={styles.surahDownloadIconBtn}
-          >
-            <Ionicons
-              name={isCached ? 'checkmark-circle' : 'cloud-download-outline'}
-              size={18}
-              color={isCached ? theme.accent : theme.textSecondary}
-            />
-          </Pressable>
-        </View>
-      </Pressable>
-    );
-  };
+        {item.name_arabic}
+      </Text>
+    </Pressable>
+  );
 
   const renderContinueAndTabs = () => (
     <View style={styles.listHeaderStack}>
@@ -461,51 +425,25 @@ export default function SurahIndexScreen() {
             </Text>
           </View>
 
-          <View style={styles.headerActions}>
-            <Pressable
-              onPress={() => setAudioManagerOpen(true)}
-              hitSlop={8}
-              accessibilityLabel="Offline audio manager"
-              style={({ pressed }) => [
-                styles.settingsButton,
-                {
-                  backgroundColor: theme.surfaceElevated,
-                  borderColor: theme.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}
-            >
-              <Ionicons
-                name="cloud-download-outline"
-                size={20}
-                color={
-                  Object.values(cachedSurahs).some(Boolean)
-                    ? theme.accent
-                    : theme.textPrimary
-                }
-              />
-            </Pressable>
-
-            <Pressable
-              onPress={() => setSettingsOpen(true)}
-              hitSlop={8}
-              accessibilityLabel="App settings"
-              style={({ pressed }) => [
-                styles.settingsButton,
-                {
-                  backgroundColor: theme.surfaceElevated,
-                  borderColor: theme.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}
-            >
-              <Ionicons
-                name="settings-outline"
-                size={20}
-                color={theme.textPrimary}
-              />
-            </Pressable>
-          </View>
+          <Pressable
+            onPress={() => setSettingsOpen(true)}
+            hitSlop={8}
+            accessibilityLabel="App settings"
+            style={({ pressed }) => [
+              styles.settingsButton,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.border,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <Ionicons
+              name="settings-outline"
+              size={20}
+              color={theme.textPrimary}
+            />
+          </Pressable>
         </View>
 
         <View
@@ -529,7 +467,6 @@ export default function SurahIndexScreen() {
       {homeTab === 'surahs' ? (
         <FlatList
           data={filteredSurahs}
-          extraData={{ cachedSurahs, theme }}
           keyExtractor={(item) => String(item.id)}
           renderItem={renderSurahItem}
           contentContainerStyle={styles.listContent}
@@ -595,18 +532,6 @@ export default function SurahIndexScreen() {
         playbackSpeed={settings.playbackSpeed}
         onPlaybackSpeedChange={handlePlaybackSpeedChange}
       />
-
-      <OfflineAudioManagerModal
-        visible={audioManagerOpen}
-        onClose={() => setAudioManagerOpen(false)}
-        theme={theme}
-        reciterId={settings.reciterId}
-        onReciterChange={(id) => {
-          handleReciterChange(id);
-          refreshCachedSurahs(id);
-        }}
-        onCacheUpdated={() => refreshCachedSurahs(settings.reciterId)}
-      />
     </SafeAreaView>
   );
 }
@@ -629,19 +554,6 @@ const styles = StyleSheet.create({
   headerTitleGroup: {
     flex: 1,
     paddingRight: 12,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  surahRightGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  surahDownloadIconBtn: {
-    padding: 4,
   },
   title: {
     fontSize: 28,

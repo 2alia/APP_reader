@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 import { getReciterById } from '@/constants/reciters';
+import { ALL_SURAHS } from '@/data/quran';
 
 const WEB_AUDIO_CACHE_NAME = 'quran-audio-v1';
 const DOWNLOAD_BATCH_SIZE = 4;
@@ -267,4 +268,174 @@ export async function getPlayableAudioUri(remoteUrl: string): Promise<string> {
     // Fall back to remoteUrl
   }
   return remoteUrl;
+}
+
+export interface FullQuranDownloadProgress {
+  surahIndex: number;
+  totalSurahs: number;
+  percent: number;
+}
+
+const TOTAL_QURAN_VERSES = ALL_SURAHS.reduce(
+  (sum, s) => sum + s.verses_count,
+  0
+);
+
+export async function isFullQuranCached(reciterId: string): Promise<boolean> {
+  const reciter = getReciterById(reciterId);
+
+  if (Platform.OS === 'web') {
+    if (typeof caches === 'undefined') return false;
+    try {
+      const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
+      const keys = await cache.keys();
+      const urlSet = new Set(keys.map((req) => req.url));
+      for (const surah of ALL_SURAHS) {
+        for (let v = 1; v <= surah.verses_count; v++) {
+          if (!urlSet.has(resolveVerseAudioUrl(reciter.id, surah.id, v))) {
+            return false;
+          }
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  try {
+    const dir = getNativeReciterDir(reciter.id);
+    if (!dir.exists) return false;
+    const entries = dir.list();
+    if (entries.length < TOTAL_QURAN_VERSES) return false;
+    for (const surah of ALL_SURAHS) {
+      for (let v = 1; v <= surah.verses_count; v++) {
+        if (!getNativeVerseFile(reciter.id, surah.id, v).exists) {
+          return false;
+        }
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function downloadFullQuranOffline(
+  reciterId: string,
+  onProgress?: (progress: FullQuranDownloadProgress) => void,
+  signal?: AbortSignal
+): Promise<'completed' | 'cancelled'> {
+  const reciter = getReciterById(reciterId);
+  const totalSurahs = ALL_SURAHS.length;
+  let completedVerses = 0;
+
+  onProgress?.({ surahIndex: 1, totalSurahs, percent: 0 });
+
+  if (Platform.OS === 'web') {
+    if (typeof caches === 'undefined') return 'cancelled';
+    const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
+    const existingKeys = await cache.keys();
+    const urlSet = new Set(existingKeys.map((req) => req.url));
+
+    for (let sIdx = 0; sIdx < totalSurahs; sIdx++) {
+      if (signal?.aborted) return 'cancelled';
+      const surah = ALL_SURAHS[sIdx];
+      const urls = getSurahAudioUrls(reciter.id, surah.id, surah.verses_count);
+
+      for (let i = 0; i < urls.length; i += DOWNLOAD_BATCH_SIZE) {
+        if (signal?.aborted) return 'cancelled';
+        const batch = urls.slice(i, i + DOWNLOAD_BATCH_SIZE);
+        await Promise.all(
+          batch.map(async (url) => {
+            if (signal?.aborted) return;
+            if (!urlSet.has(url)) {
+              const response = await fetch(url, { mode: 'cors', signal });
+              if (!response.ok) {
+                throw new Error(`Failed to fetch ${url}: ${response.status}`);
+              }
+              await cache.put(url, response);
+              urlSet.add(url);
+            }
+            completedVerses += 1;
+          })
+        );
+        onProgress?.({
+          surahIndex: sIdx + 1,
+          totalSurahs,
+          percent: Math.min(
+            100,
+            Math.round((completedVerses / TOTAL_QURAN_VERSES) * 100)
+          ),
+        });
+      }
+    }
+    return signal?.aborted ? 'cancelled' : 'completed';
+  }
+
+  const dir = getNativeReciterDir(reciter.id);
+  if (!dir.exists) {
+    dir.create({ intermediates: true, idempotent: true });
+  }
+
+  for (let sIdx = 0; sIdx < totalSurahs; sIdx++) {
+    if (signal?.aborted) return 'cancelled';
+    const surah = ALL_SURAHS[sIdx];
+    const urls = getSurahAudioUrls(reciter.id, surah.id, surah.verses_count);
+
+    for (let i = 0; i < urls.length; i += DOWNLOAD_BATCH_SIZE) {
+      if (signal?.aborted) return 'cancelled';
+      const batch = urls.slice(i, i + DOWNLOAD_BATCH_SIZE);
+      await Promise.all(
+        batch.map(async (url) => {
+          if (signal?.aborted) return;
+          const destFile = getNativeFileForRemoteUrl(url);
+          if (destFile && !destFile.exists) {
+            await File.downloadFileAsync(url, destFile, { idempotent: true });
+          }
+          completedVerses += 1;
+        })
+      );
+      onProgress?.({
+        surahIndex: sIdx + 1,
+        totalSurahs,
+        percent: Math.min(
+          100,
+          Math.round((completedVerses / TOTAL_QURAN_VERSES) * 100)
+        ),
+      });
+    }
+  }
+
+  return signal?.aborted ? 'cancelled' : 'completed';
+}
+
+export async function deleteFullQuranOffline(reciterId: string): Promise<void> {
+  const reciter = getReciterById(reciterId);
+
+  if (Platform.OS === 'web') {
+    if (typeof caches === 'undefined') return;
+    try {
+      const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
+      const keys = await cache.keys();
+      const prefix = `${reciter.baseUrl}/`;
+      await Promise.all(
+        keys
+          .filter((req) => req.url.startsWith(prefix))
+          .map((req) => cache.delete(req))
+      );
+    } catch {
+      // Ignore cache delete errors
+    }
+    return;
+  }
+
+  try {
+    const dir = getNativeReciterDir(reciter.id);
+    if (dir.exists) {
+      dir.delete();
+    }
+  } catch {
+    // Ignore native dir delete errors
+  }
 }
