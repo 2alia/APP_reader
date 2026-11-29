@@ -743,7 +743,6 @@ export function ReaderSettingsSheet({
                     [
                       { mode: 'arabic', label: 'Arabic Only' },
                       { mode: 'both', label: 'Arabic + English' },
-                      { mode: 'english', label: 'English Only' },
                     ] as const
                   ).map((item) => {
                     const active = audioLanguageMode === item.mode;

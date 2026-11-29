@@ -640,10 +640,8 @@ export default function SurahReaderScreen() {
       const requestId = ++activePlaybackTokenRef.current;
       audioRequestIdRef.current = requestId;
       isAdvancingRef.current = shouldPlay;
-      const isEnglishOnly = audioLanguageModeRef.current === 'english';
-      const nextPhase = isEnglishOnly ? 'translation' : 'arabic';
-      playbackPhaseRef.current = nextPhase;
-      setPlaybackPhase(nextPhase);
+      playbackPhaseRef.current = 'arabic';
+      setPlaybackPhase('arabic');
       setPlayingBismillahForSurah(null);
       setPlayerVisible(true);
       setPlayingSurahId(targetSurahId);
@@ -695,9 +693,11 @@ export default function SurahReaderScreen() {
         }
       }
 
-      const uri = isEnglishOnly
-        ? getEnglishTranslationAudioUrl(targetSurahId, clampedVerse)
-        : getVerseAudioUrl(reciterIdRef.current, targetSurahId, clampedVerse);
+      const uri = getVerseAudioUrl(
+        reciterIdRef.current,
+        targetSurahId,
+        clampedVerse
+      );
       player.pause();
       player.replace({ uri });
       player.setPlaybackRate(playbackSpeedRef.current);
@@ -792,11 +792,7 @@ export default function SurahReaderScreen() {
       const nextSurahId = playingSurahId + 1;
       autoAdvanceTimerRef.current = setTimeout(() => {
         autoAdvanceTimerRef.current = null;
-        if (
-          nextSurahId !== 1 &&
-          nextSurahId !== 9 &&
-          audioLanguageModeRef.current !== 'english'
-        ) {
+        if (nextSurahId !== 1 && nextSurahId !== 9) {
           playBismillahPreRoll(nextSurahId);
         } else {
           playVerse(nextSurahId, 1, true);
@@ -880,10 +876,7 @@ export default function SurahReaderScreen() {
     }
 
     const shouldPlayBismillah =
-      isAtStartOfSurah &&
-      targetSurahId !== 1 &&
-      targetSurahId !== 9 &&
-      audioLanguageModeRef.current !== 'english';
+      isAtStartOfSurah && targetSurahId !== 1 && targetSurahId !== 9;
 
     const isAlreadyPlayingThisTarget = shouldPlayBismillah
       ? playerVisible &&
@@ -1077,25 +1070,15 @@ export default function SurahReaderScreen() {
       setAudioLanguageMode(mode);
       audioLanguageModeRef.current = mode;
       saveAudioLanguageMode(mode);
-      if (playerVisible) {
-        if (mode === 'english' && playbackPhaseRef.current === 'arabic') {
-          playEnglishTranslationForVerse(playingSurahId, playingVerse);
-        } else if (
-          mode === 'arabic' &&
-          playbackPhaseRef.current === 'translation'
-        ) {
-          playVerse(playingSurahId, playingVerse, isPlaying);
-        }
+      if (
+        playerVisible &&
+        mode === 'arabic' &&
+        playbackPhaseRef.current === 'translation'
+      ) {
+        playVerse(playingSurahId, playingVerse, isPlaying);
       }
     },
-    [
-      playerVisible,
-      playingSurahId,
-      playingVerse,
-      isPlaying,
-      playEnglishTranslationForVerse,
-      playVerse,
-    ]
+    [playerVisible, playingSurahId, playingVerse, isPlaying, playVerse]
   );
 
   const handleMushafPageChange = useCallback(

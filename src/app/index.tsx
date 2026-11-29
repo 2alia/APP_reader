@@ -136,7 +136,7 @@ export default function SurahIndexScreen() {
   }, []);
 
   const handleAudioLanguageModeChange = useCallback(
-    (mode: 'arabic' | 'both' | 'english') => {
+    (mode: 'arabic' | 'both') => {
       setSettings((prev) => ({ ...prev, audioLanguageMode: mode }));
       saveAudioLanguageMode(mode);
     },
