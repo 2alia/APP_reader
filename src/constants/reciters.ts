@@ -4,6 +4,7 @@ export interface Reciter {
   arabicName: string;
   origin: string;
   baseUrl: string;
+  quranComChapterRecitationId?: number;
 }
 
 export const RECITERS: Reciter[] = [
@@ -13,6 +14,7 @@ export const RECITERS: Reciter[] = [
     arabicName: 'مشاري راشد العفاسي',
     origin: 'Kuwait • Murattal (128 kbps)',
     baseUrl: 'https://everyayah.com/data/Alafasy_128kbps',
+    quranComChapterRecitationId: 7,
   },
   {
     id: 'Husary_128kbps',
@@ -20,6 +22,7 @@ export const RECITERS: Reciter[] = [
     arabicName: 'محمود خليل الحصري',
     origin: 'Egypt • Murattal (128 kbps)',
     baseUrl: 'https://everyayah.com/data/Husary_128kbps',
+    quranComChapterRecitationId: 6,
   },
   {
     id: 'Minshawy_Murattal_128kbps',
@@ -27,6 +30,7 @@ export const RECITERS: Reciter[] = [
     arabicName: 'محمد صديق المنشاوي',
     origin: 'Egypt • Murattal (128 kbps)',
     baseUrl: 'https://everyayah.com/data/Minshawy_Murattal_128kbps',
+    quranComChapterRecitationId: 9,
   },
   {
     id: 'Abdul_Basit_Murattal_192kbps',
@@ -34,6 +38,7 @@ export const RECITERS: Reciter[] = [
     arabicName: 'عبد الباسط عبد الصمد',
     origin: 'Egypt • Murattal (192 kbps)',
     baseUrl: 'https://everyayah.com/data/Abdul_Basit_Murattal_192kbps',
+    quranComChapterRecitationId: 2,
   },
   {
     id: 'Abdurrahmaan_As-Sudais_192kbps',
@@ -41,6 +46,7 @@ export const RECITERS: Reciter[] = [
     arabicName: 'عبد الرحمن السديس',
     origin: 'Saudi Arabia • Haramain (192 kbps)',
     baseUrl: 'https://everyayah.com/data/Abdurrahmaan_As-Sudais_192kbps',
+    quranComChapterRecitationId: 3,
   },
   {
     id: 'MaherAlMuaiqly128kbps',
@@ -48,6 +54,7 @@ export const RECITERS: Reciter[] = [
     arabicName: 'ماهر المعيقلي',
     origin: 'Saudi Arabia • Haramain (128 kbps)',
     baseUrl: 'https://everyayah.com/data/MaherAlMuaiqly128kbps',
+    quranComChapterRecitationId: 10,
   },
   {
     id: 'Yasser_Ad-Dussary_128kbps',

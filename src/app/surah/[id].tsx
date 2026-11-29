@@ -39,12 +39,15 @@ import {
   type PlaybackSpeed,
 } from '@/constants/reciters';
 import {
+  getOfflineSurahPlayback,
   getPlayableAudioUri,
+  hasOfflineSurahSync,
   isUrlKnownCachedSync,
   resolveBismillahAudioUrl,
   resolveVerseAudioUrl,
   revokeActiveAudioObjectUrl,
   unlockWebAudio,
+  type VerseTiming,
 } from '@/utils/recitationAudio';
 import { READER_THEMES } from '@/constants/readerThemes';
 import {
@@ -260,6 +263,11 @@ export default function SurahReaderScreen() {
   const activePlaybackTokenRef = useRef<number>(0);
   const handledFinishForTokenRef = useRef<number>(-1);
   const isAdvancingRef = useRef<boolean>(false);
+  const offlineChapterTrackRef = useRef<{
+    reciterId: string;
+    surahId: number;
+    timings: VerseTiming[];
+  } | null>(null);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const repeatVerseRef = useRef<boolean>(repeatVerse);
   repeatVerseRef.current = repeatVerse;
@@ -578,6 +586,7 @@ export default function SurahReaderScreen() {
       const requestId = ++activePlaybackTokenRef.current;
       audioRequestIdRef.current = requestId;
       isAdvancingRef.current = true;
+      offlineChapterTrackRef.current = null;
       setPlayerVisible(true);
       setPlayingBismillahForSurah(nextSurahId);
       setPlayingSurahId(nextSurahId);
@@ -701,7 +710,33 @@ export default function SurahReaderScreen() {
         targetSurahId,
         clampedVerse
       );
-      if (!isUrlKnownCachedSync(remoteUri) && Platform.OS === 'web') {
+
+      // Fast seek if this Surah's full offline MP3 is already loaded
+      const activeOffline = offlineChapterTrackRef.current;
+      if (
+        activeOffline &&
+        activeOffline.reciterId === reciterIdRef.current &&
+        activeOffline.surahId === targetSurahId
+      ) {
+        const timing = activeOffline.timings.find(
+          (t) => t.verseNumber === clampedVerse
+        );
+        if (timing) {
+          player.seekTo(timing.fromMs / 1000);
+          player.setPlaybackRate(playbackSpeedRef.current);
+          if (shouldPlay) {
+            player.play();
+          }
+          return;
+        }
+      }
+
+      if (
+        !hasOfflineSurahSync(reciterIdRef.current, targetSurahId) &&
+        !isUrlKnownCachedSync(remoteUri) &&
+        Platform.OS === 'web'
+      ) {
+        offlineChapterTrackRef.current = null;
         player.pause();
         player.replace({ uri: remoteUri });
         player.setPlaybackRate(playbackSpeedRef.current);
@@ -714,6 +749,35 @@ export default function SurahReaderScreen() {
       if (Platform.OS === 'web' && shouldPlay) {
         player.play();
       }
+
+      const offlineChapter = await getOfflineSurahPlayback(
+        reciterIdRef.current,
+        targetSurahId
+      );
+      if (requestId !== audioRequestIdRef.current) return;
+
+      if (offlineChapter) {
+        offlineChapterTrackRef.current = {
+          reciterId: reciterIdRef.current,
+          surahId: targetSurahId,
+          timings: offlineChapter.timings,
+        };
+        player.pause();
+        player.replace({ uri: offlineChapter.uri });
+        const timing = offlineChapter.timings.find(
+          (t) => t.verseNumber === clampedVerse
+        );
+        if (timing && timing.fromMs > 0) {
+          player.seekTo(timing.fromMs / 1000);
+        }
+        player.setPlaybackRate(playbackSpeedRef.current);
+        if (shouldPlay) {
+          player.play();
+        }
+        return;
+      }
+
+      offlineChapterTrackRef.current = null;
       const playableUri = await getPlayableAudioUri(remoteUri);
       if (requestId !== audioRequestIdRef.current) return;
 
@@ -733,6 +797,75 @@ export default function SurahReaderScreen() {
       isAdvancingRef.current = false;
     }
   }, [status.isLoaded, status.playing]);
+
+  // Sync active verse highlight & scroll when playing an offline full-Surah MP3
+  useEffect(() => {
+    const activeOffline = offlineChapterTrackRef.current;
+    if (
+      !playerVisible ||
+      !status.playing ||
+      !activeOffline ||
+      activeOffline.surahId !== playingSurahId
+    ) {
+      return;
+    }
+
+    const currentMs = (status.currentTime ?? 0) * 1000;
+    const match = activeOffline.timings.find(
+      (t) => currentMs >= t.fromMs && currentMs < t.toMs
+    );
+    if (!match || match.verseNumber === playingVerse) return;
+
+    if (repeatVerseRef.current) {
+      const currentTiming = activeOffline.timings.find(
+        (t) => t.verseNumber === playingVerse
+      );
+      if (currentTiming) {
+        player.seekTo(currentTiming.fromMs / 1000);
+      }
+      return;
+    }
+
+    const nextVerse = match.verseNumber;
+    const targetSurah = getSurahById(activeOffline.surahId);
+    setPlayingVerse(nextVerse);
+    setActiveVerse(nextVerse);
+
+    if (targetSurah && targetSurah.verses_count > 0) {
+      const pct =
+        nextVerse > 1
+          ? Math.min(
+              100,
+              Math.max(0, Math.round((nextVerse / targetSurah.verses_count) * 100))
+            )
+          : 0;
+      setProgressPercent(pct);
+      progressAnim.setValue(pct / 100);
+    }
+
+    const versePage = getPageNumberForVerse(activeOffline.surahId, nextVerse);
+    setCurrentPageNum(versePage);
+
+    if (readingLayoutRef.current === 'list') {
+      flatListRef.current?.scrollToIndex({
+        index: nextVerse - 1,
+        animated: true,
+        viewPosition: 0.2,
+      });
+    } else if (readingLayoutRef.current === 'pages') {
+      if (versePage !== currentPageNumRef.current) {
+        setJumpToPageRequest({ pageNumber: versePage, nonce: Date.now() });
+      }
+    }
+  }, [
+    playerVisible,
+    status.playing,
+    status.currentTime,
+    playingSurahId,
+    playingVerse,
+    player,
+    progressAnim,
+  ]);
 
   // Auto-advance (with 120ms breathing pause + Surah-to-Surah progression) or repeat
   useEffect(() => {
@@ -767,6 +900,30 @@ export default function SurahReaderScreen() {
     const targetSurah = getSurahById(playingSurahId);
     if (!targetSurah) {
       isAdvancingRef.current = false;
+      return;
+    }
+
+    if (offlineChapterTrackRef.current) {
+      // Full-Surah offline MP3 finished -> transition to next Surah or stop at 114
+      const finishedSurahId = offlineChapterTrackRef.current.surahId;
+      offlineChapterTrackRef.current = null;
+      if (finishedSurahId < 114) {
+        const nextSurahId = finishedSurahId + 1;
+        autoAdvanceTimerRef.current = setTimeout(() => {
+          autoAdvanceTimerRef.current = null;
+          if (hasOfflineSurahSync(reciterIdRef.current, nextSurahId)) {
+            playVerse(nextSurahId, 1, true);
+          } else if (nextSurahId !== 1 && nextSurahId !== 9) {
+            playBismillahPreRoll(nextSurahId);
+          } else {
+            playVerse(nextSurahId, 1, true);
+          }
+        }, 120);
+      } else {
+        isAdvancingRef.current = false;
+        player.pause();
+        setPlayerVisible(false);
+      }
       return;
     }
 
@@ -1019,6 +1176,7 @@ export default function SurahReaderScreen() {
     activePlaybackTokenRef.current = nextToken;
     audioRequestIdRef.current = nextToken;
     isAdvancingRef.current = false;
+    offlineChapterTrackRef.current = null;
     setPlayingBismillahForSurah(null);
     player.pause();
     revokeActiveAudioObjectUrl();
