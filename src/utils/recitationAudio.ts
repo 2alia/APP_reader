@@ -6,6 +6,7 @@ import { ALL_SURAHS } from '@/data/quran';
 
 const WEB_AUDIO_CACHE_NAME = 'quran-audio-v1';
 const DOWNLOAD_BATCH_SIZE = 4;
+const FULL_QURAN_CONCURRENCY = 12;
 
 let activeObjectUrl: string | null = null;
 let webAudioUnlocked = false;
@@ -338,38 +339,86 @@ export async function downloadFullQuranOffline(
     const existingKeys = await cache.keys();
     const urlSet = new Set(existingKeys.map((req) => req.url));
 
+    const queue: Array<{ surahIndex: number; url: string }> = [];
     for (let sIdx = 0; sIdx < totalSurahs; sIdx++) {
-      if (signal?.aborted) return 'cancelled';
       const surah = ALL_SURAHS[sIdx];
-      const urls = getSurahAudioUrls(reciter.id, surah.id, surah.verses_count);
-
-      for (let i = 0; i < urls.length; i += DOWNLOAD_BATCH_SIZE) {
-        if (signal?.aborted) return 'cancelled';
-        const batch = urls.slice(i, i + DOWNLOAD_BATCH_SIZE);
-        await Promise.all(
-          batch.map(async (url) => {
-            if (signal?.aborted) return;
-            if (!urlSet.has(url)) {
-              const response = await fetch(url, { mode: 'cors', signal });
-              if (!response.ok) {
-                throw new Error(`Failed to fetch ${url}: ${response.status}`);
-              }
-              await cache.put(url, response);
-              urlSet.add(url);
-            }
-            completedVerses += 1;
-          })
-        );
-        onProgress?.({
-          surahIndex: sIdx + 1,
-          totalSurahs,
-          percent: Math.min(
-            100,
-            Math.round((completedVerses / TOTAL_QURAN_VERSES) * 100)
-          ),
-        });
+      for (let v = 1; v <= surah.verses_count; v++) {
+        const url = resolveVerseAudioUrl(reciter.id, surah.id, v);
+        if (urlSet.has(url)) {
+          completedVerses += 1;
+        } else {
+          queue.push({ surahIndex: sIdx + 1, url });
+        }
       }
     }
+
+    if (queue.length === 0) {
+      onProgress?.({ surahIndex: totalSurahs, totalSurahs, percent: 100 });
+      return 'completed';
+    }
+
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    try {
+      const nav =
+        typeof navigator !== 'undefined'
+          ? (navigator as unknown as {
+              wakeLock?: {
+                request: (
+                  type: 'screen'
+                ) => Promise<{ release: () => Promise<void> }>;
+              };
+            })
+          : null;
+      if (nav?.wakeLock) {
+        wakeLock = await nav.wakeLock.request('screen');
+      }
+    } catch {
+      // Wake Lock not supported or rejected; continue download normally
+    }
+
+    let nextIndex = 0;
+    let lastReportedPct = -1;
+    let lastReportedSurah = 0;
+
+    const reportProgress = (surahIndex: number) => {
+      const pct = Math.min(
+        100,
+        Math.round((completedVerses / TOTAL_QURAN_VERSES) * 100)
+      );
+      if (pct !== lastReportedPct || surahIndex !== lastReportedSurah) {
+        lastReportedPct = pct;
+        lastReportedSurah = surahIndex;
+        onProgress?.({ surahIndex, totalSurahs, percent: pct });
+      }
+    };
+
+    reportProgress(queue[0].surahIndex);
+
+    try {
+      const workerCount = Math.min(FULL_QURAN_CONCURRENCY, queue.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (true) {
+            if (signal?.aborted) return;
+            const idx = nextIndex++;
+            if (idx >= queue.length) return;
+            const item = queue[idx];
+            const response = await fetch(item.url, { mode: 'cors', signal });
+            if (!response.ok) {
+              throw new Error(`Failed to fetch ${item.url}: ${response.status}`);
+            }
+            await cache.put(item.url, response);
+            completedVerses += 1;
+            reportProgress(item.surahIndex);
+          }
+        })
+      );
+    } finally {
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+      }
+    }
+
     return signal?.aborted ? 'cancelled' : 'completed';
   }
 
@@ -383,9 +432,9 @@ export async function downloadFullQuranOffline(
     const surah = ALL_SURAHS[sIdx];
     const urls = getSurahAudioUrls(reciter.id, surah.id, surah.verses_count);
 
-    for (let i = 0; i < urls.length; i += DOWNLOAD_BATCH_SIZE) {
+    for (let i = 0; i < urls.length; i += FULL_QURAN_CONCURRENCY) {
       if (signal?.aborted) return 'cancelled';
-      const batch = urls.slice(i, i + DOWNLOAD_BATCH_SIZE);
+      const batch = urls.slice(i, i + FULL_QURAN_CONCURRENCY);
       await Promise.all(
         batch.map(async (url) => {
           if (signal?.aborted) return;
