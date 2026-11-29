@@ -181,24 +181,45 @@ function getNativeFileForRemoteUrl(remoteUrl: string): File | null {
   return getNativeVerseFile(reciterId, Number(surahStr), Number(ayahStr));
 }
 
-async function fetchWithRetry(
+async function fetchWithTimeoutAndCorsFallback(
   url: string,
-  signal: AbortSignal,
+  userSignal: AbortSignal,
   isStale: () => boolean
-): Promise<Response> {
+): Promise<Response | null> {
+  const attemptFetch = async (mode: RequestMode): Promise<Response> => {
+    const timeoutController = new AbortController();
+    const timer = setTimeout(() => timeoutController.abort(), 8000);
+    const onUserAbort = () => timeoutController.abort();
+    if (userSignal.aborted) {
+      timeoutController.abort();
+    } else {
+      userSignal.addEventListener('abort', onUserAbort, { once: true });
+    }
+    try {
+      const response = await fetch(url, {
+        mode,
+        signal: timeoutController.signal,
+      });
+      if (response.ok || response.type === 'opaque') {
+        return response;
+      }
+      throw new Error(`HTTP ${response.status}`);
+    } finally {
+      clearTimeout(timer);
+      userSignal.removeEventListener('abort', onUserAbort);
+    }
+  };
+
   try {
-    const response = await fetch(url, { mode: 'cors', signal });
-    if (response.ok) return response;
-    throw new Error(`HTTP ${response.status}`);
+    return await attemptFetch('cors');
   } catch (err) {
-    if (isStale() || (err instanceof Error && err.name === 'AbortError')) {
-      throw err;
+    if (isStale() || userSignal.aborted) return null;
+    // Retry with no-cors fallback (handles CORS restrictions on iOS/Android web)
+    try {
+      return await attemptFetch('no-cors');
+    } catch {
+      return null;
     }
-    const retryResponse = await fetch(url, { mode: 'cors', signal });
-    if (!retryResponse.ok) {
-      throw new Error(`Failed to fetch ${url}: ${retryResponse.status}`);
-    }
-    return retryResponse;
   }
 }
 
@@ -319,10 +340,35 @@ export async function downloadSurahsOffline(
     }
     let wakeLock: { release: () => Promise<void> } | null = null;
     try {
-      const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
-      const cachedSet = new Set((await cache.keys()).map((r) => r.url));
-      for (const u of cachedSet) knownCachedUrls.add(u);
+      // Fire-and-forget Wake Lock (never await before starting workers)
+      try {
+        const nav =
+          typeof navigator !== 'undefined'
+            ? (navigator as unknown as {
+                wakeLock?: {
+                  request: (
+                    type: 'screen'
+                  ) => Promise<{ release: () => Promise<void> }>;
+                };
+              })
+            : null;
+        nav?.wakeLock
+          ?.request('screen')
+          .then((sentinel) => {
+            if (isStale()) {
+              sentinel.release().catch(() => {});
+            } else {
+              wakeLock = sentinel;
+            }
+          })
+          .catch(() => {});
+      } catch {
+        // Ignore unsupported Wake Lock
+      }
 
+      emitProgress(true);
+
+      const cache = await caches.open(WEB_AUDIO_CACHE_NAME);
       const remainingBySurah = new Map<number, number>();
       const queue: Array<{ surahId: number; url: string }> = [];
 
@@ -330,7 +376,7 @@ export async function downloadSurahsOffline(
         let missingInSurah = 0;
         for (let v = 1; v <= surah.verses_count; v++) {
           const url = resolveVerseAudioUrl(reciter.id, surah.id, v);
-          if (cachedSet.has(url)) {
+          if (knownCachedUrls.has(url)) {
             completedVerses += 1;
           } else {
             missingInSurah += 1;
@@ -344,10 +390,9 @@ export async function downloadSurahsOffline(
         }
       }
 
-      // Also include Bismillah (1:1) if needed for multi-Surah / non-Fatihah playback
       if (
         sortedSurahs.some((s) => s.id > 1 && s.id !== 9) &&
-        !cachedSet.has(resolveBismillahAudioUrl(reciter.id))
+        !knownCachedUrls.has(resolveBismillahAudioUrl(reciter.id))
       ) {
         const bUrl = resolveBismillahAudioUrl(reciter.id);
         if (!queue.some((q) => q.url === bUrl)) {
@@ -355,30 +400,11 @@ export async function downloadSurahsOffline(
         }
       }
 
-      await new Promise<void>((r) => setTimeout(r, 0));
       if (isStale()) return 'cancelled';
 
       if (queue.length === 0) {
         emitProgress(true);
         return 'completed';
-      }
-
-      try {
-        const nav =
-          typeof navigator !== 'undefined'
-            ? (navigator as unknown as {
-                wakeLock?: {
-                  request: (
-                    type: 'screen'
-                  ) => Promise<{ release: () => Promise<void> }>;
-                };
-              })
-            : null;
-        if (nav?.wakeLock) {
-          wakeLock = await nav.wakeLock.request('screen');
-        }
-      } catch {
-        // Wake Lock not supported or rejected; continue download normally
       }
 
       emitProgress(true);
@@ -392,14 +418,21 @@ export async function downloadSurahsOffline(
             const idx = nextIdx++;
             if (idx >= queue.length) return;
             const item = queue[idx];
-            const response = await fetchWithRetry(
+            const response = await fetchWithTimeoutAndCorsFallback(
               item.url,
               effectiveSignal,
               isStale
             );
             if (isStale()) return;
-            await cache.put(item.url, response);
-            knownCachedUrls.add(item.url);
+
+            if (response) {
+              try {
+                await cache.put(item.url, response);
+                knownCachedUrls.add(item.url);
+              } catch {
+                // Ignore cache.put failure for individual verse
+              }
+            }
 
             const rem = remainingBySurah.get(item.surahId);
             if (rem !== undefined) {

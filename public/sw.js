@@ -38,17 +38,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Serve downloaded EveryAyah audio from quran-audio-v1 when cached
-  if (url.hostname.includes('everyayah.com')) {
-    event.respondWith(
-      caches.open(AUDIO_CACHE).then((cache) =>
-        cache.match(request).then((cached) => cached || fetch(request))
-      )
-    );
-    return;
-  }
-
-  // Only cache same-origin app shell & static assets under /APP_reader/
+  // Never intercept external requests (e.g., everyayah.com MP3s)
   if (url.origin !== self.location.origin) return;
 
   // Navigation requests: network-first with offline index.html fallback
