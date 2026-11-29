@@ -6,7 +6,7 @@ import { ALL_SURAHS } from '@/data/quran';
 import type { Surah } from '@/types/quran';
 
 const WEB_AUDIO_CACHE_NAME = 'quran-audio-v1';
-const DOWNLOAD_WORKERS = 12;
+const DOWNLOAD_WORKERS = 8;
 const FETCH_TIMEOUT_MS = 15000;
 
 export type DownloadScope = 'surah' | 'full';
@@ -190,7 +190,6 @@ async function fetchStandardCorsMp3(
   }
   try {
     const response = await fetch(url, {
-      mode: 'cors',
       signal: timeoutController.signal,
     });
     if (response.ok) {

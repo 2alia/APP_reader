@@ -31,7 +31,30 @@ export default function RootLayout() {
     ) {
       navigator.serviceWorker
         .register('/APP_reader/sw.js', { scope: '/APP_reader/' })
+        .then((reg) => reg?.update().catch(() => {}))
         .catch(() => {});
+
+      const handleVisibilityChange = () => {
+        if (
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'visible'
+        ) {
+          navigator.serviceWorker
+            .getRegistration()
+            .then((reg) => reg?.update().catch(() => {}))
+            .catch(() => {});
+        }
+      };
+
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        return () => {
+          document.removeEventListener(
+            'visibilitychange',
+            handleVisibilityChange
+          );
+        };
+      }
     }
   }, []);
 
