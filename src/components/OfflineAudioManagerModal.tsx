@@ -421,8 +421,8 @@ const styles = StyleSheet.create({
   surahRow: {
     borderWidth: 1,
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     gap: 8,
   },
   surahTopRow: {

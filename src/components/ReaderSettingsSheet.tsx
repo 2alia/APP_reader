@@ -901,12 +901,12 @@ export function ReaderSettingsSheet({
                                 <Ionicons
                                   name="checkmark-circle"
                                   size={15}
-                                  color="#10B981"
+                                  color={theme.accent}
                                 />
                                 <Text
                                   style={[
                                     styles.offlineStatusText,
-                                    { color: '#10B981' },
+                                    { color: theme.accent },
                                   ]}
                                 >
                                   Downloaded • Offline Ready
