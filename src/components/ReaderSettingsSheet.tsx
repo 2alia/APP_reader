@@ -19,6 +19,7 @@ import {
 } from '@/constants/reciters';
 import { ZOOMED_FONT_SIZE } from '@/lib/storage';
 import {
+  cancelReciterDownload,
   deleteFullReciterOffline,
   deleteSurahOffline,
   downloadFullReciterOffline,
@@ -212,10 +213,17 @@ export function ReaderSettingsSheet({
     [activeDownload, refreshCachedStatus]
   );
 
-  const handleCancelDownload = useCallback(() => {
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
-  }, []);
+  const handleCancelDownload = useCallback(
+    (targetReciterId: string, scope: 'surah' | 'full') => {
+      cancelReciterDownload(targetReciterId, scope);
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      setActiveDownload(null);
+      setDownloadProgress({ surahIndex: 1, totalSurahs: 114, percent: 0 });
+      refreshCachedStatus();
+    },
+    [refreshCachedStatus]
+  );
 
   const handleDeleteSurah = useCallback(
     async (targetReciterId: string) => {
@@ -950,8 +958,14 @@ export function ReaderSettingsSheet({
                                   : `Downloading ${downloadProgress.surahIndex}/${downloadProgress.totalSurahs} Surahs (${downloadProgress.percent}%)...`}
                               </Text>
                               <Pressable
-                                onPress={handleCancelDownload}
-                                hitSlop={8}
+                                onPress={(e) => {
+                                  e?.stopPropagation?.();
+                                  handleCancelDownload(
+                                    reciter.id,
+                                    activeDownload.scope
+                                  );
+                                }}
+                                hitSlop={10}
                                 style={[
                                   styles.offlineCancelBtn,
                                   { borderColor: theme.border },

@@ -40,6 +40,7 @@ import {
 } from '@/constants/reciters';
 import {
   getPlayableAudioUri,
+  isUrlKnownCachedSync,
   resolveBismillahAudioUrl,
   resolveVerseAudioUrl,
   revokeActiveAudioObjectUrl,
@@ -600,6 +601,17 @@ export default function SurahReaderScreen() {
       }
 
       const remoteUri = resolveBismillahAudioUrl(reciterIdRef.current);
+      if (!isUrlKnownCachedSync(remoteUri) && Platform.OS === 'web') {
+        player.pause();
+        player.replace({ uri: remoteUri });
+        player.setPlaybackRate(playbackSpeedRef.current);
+        player.play();
+        return;
+      }
+
+      if (Platform.OS === 'web') {
+        player.play();
+      }
       const playableUri = await getPlayableAudioUri(remoteUri);
       if (requestId !== audioRequestIdRef.current) return;
 
@@ -689,6 +701,19 @@ export default function SurahReaderScreen() {
         targetSurahId,
         clampedVerse
       );
+      if (!isUrlKnownCachedSync(remoteUri) && Platform.OS === 'web') {
+        player.pause();
+        player.replace({ uri: remoteUri });
+        player.setPlaybackRate(playbackSpeedRef.current);
+        if (shouldPlay) {
+          player.play();
+        }
+        return;
+      }
+
+      if (Platform.OS === 'web' && shouldPlay) {
+        player.play();
+      }
       const playableUri = await getPlayableAudioUri(remoteUri);
       if (requestId !== audioRequestIdRef.current) return;
 
