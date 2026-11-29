@@ -39,8 +39,11 @@ import {
   type PlaybackSpeed,
 } from '@/constants/reciters';
 import {
+  getPlayableAudioUri,
   resolveBismillahAudioUrl,
   resolveVerseAudioUrl,
+  revokeActiveAudioObjectUrl,
+  unlockWebAudio,
 } from '@/utils/recitationAudio';
 import { READER_THEMES } from '@/constants/readerThemes';
 import {
@@ -158,6 +161,7 @@ export default function SurahReaderScreen() {
   const [playingBismillahForSurah, setPlayingBismillahForSurah] = useState<
     number | null
   >(null);
+  const audioRequestIdRef = useRef<number>(0);
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
 
   const player = useAudioPlayer(null);
@@ -559,7 +563,7 @@ export default function SurahReaderScreen() {
   }, []);
 
   const playBismillahPreRoll = useCallback(
-    (nextSurahId: number) => {
+    async (nextSurahId: number) => {
       const nextSurah = getSurahById(nextSurahId);
       if (!nextSurah) return;
 
@@ -568,6 +572,7 @@ export default function SurahReaderScreen() {
         autoAdvanceTimerRef.current = null;
       }
 
+      const requestId = ++audioRequestIdRef.current;
       didFinishHandledRef.current = false;
       setPlayerVisible(true);
       setPlayingBismillahForSurah(nextSurahId);
@@ -591,8 +596,11 @@ export default function SurahReaderScreen() {
         setJumpToPageRequest({ pageNumber: firstPage, nonce: Date.now() });
       }
 
-      const uri = resolveBismillahAudioUrl(reciterIdRef.current);
-      player.replace({ uri });
+      const remoteUri = resolveBismillahAudioUrl(reciterIdRef.current);
+      const playableUri = await getPlayableAudioUri(remoteUri);
+      if (requestId !== audioRequestIdRef.current) return;
+
+      player.replace({ uri: playableUri });
       player.setPlaybackRate(playbackSpeedRef.current);
       player.play();
     },
@@ -600,7 +608,11 @@ export default function SurahReaderScreen() {
   );
 
   const playVerse = useCallback(
-    (targetSurahId: number, targetVerseNumber: number, shouldPlay = true) => {
+    async (
+      targetSurahId: number,
+      targetVerseNumber: number,
+      shouldPlay = true
+    ) => {
       const targetSurah = getSurahById(targetSurahId);
       if (!targetSurah) return;
 
@@ -614,6 +626,7 @@ export default function SurahReaderScreen() {
         autoAdvanceTimerRef.current = null;
       }
 
+      const requestId = ++audioRequestIdRef.current;
       didFinishHandledRef.current = false;
       setPlayingBismillahForSurah(null);
       setPlayerVisible(true);
@@ -666,12 +679,15 @@ export default function SurahReaderScreen() {
         }
       }
 
-      const uri = resolveVerseAudioUrl(
+      const remoteUri = resolveVerseAudioUrl(
         reciterIdRef.current,
         targetSurahId,
         clampedVerse
       );
-      player.replace({ uri });
+      const playableUri = await getPlayableAudioUri(remoteUri);
+      if (requestId !== audioRequestIdRef.current) return;
+
+      player.replace({ uri: playableUri });
       player.setPlaybackRate(playbackSpeedRef.current);
       if (shouldPlay) {
         player.play();
@@ -741,6 +757,7 @@ export default function SurahReaderScreen() {
   ]);
 
   const handleTogglePlayPause = useCallback(() => {
+    unlockWebAudio();
     if (!playerVisible) {
       const startSurahId =
         readingLayout === 'pages' && headerSurah ? headerSurah.id : surahId;
@@ -766,6 +783,7 @@ export default function SurahReaderScreen() {
   ]);
 
   const handleHeaderHeadphonesPress = useCallback(() => {
+    unlockWebAudio();
     let targetSurahId = surahId;
     let targetAya = activeVerse;
     let isAtStartOfSurah = false;
@@ -918,6 +936,7 @@ export default function SurahReaderScreen() {
   const handlePlaySpecificVerse = useCallback(
     (verseNumber: number) => {
       if (!surah) return;
+      unlockWebAudio();
       if (
         playerVisible &&
         playingSurahId === surah.id &&
@@ -949,8 +968,10 @@ export default function SurahReaderScreen() {
       clearTimeout(autoAdvanceTimerRef.current);
       autoAdvanceTimerRef.current = null;
     }
+    audioRequestIdRef.current += 1;
     setPlayingBismillahForSurah(null);
     player.pause();
+    revokeActiveAudioObjectUrl();
     setPlayerVisible(false);
   }, [player]);
 
@@ -2444,6 +2465,11 @@ export default function SurahReaderScreen() {
         onReciterChange={handleReciterChange}
         playbackSpeed={playbackSpeed}
         onPlaybackSpeedChange={handlePlaybackSpeedChange}
+        currentSurah={{
+          id: surah.id,
+          name: surah.name_simple,
+          versesCount: surah.verses_count,
+        }}
       />
 
       {/* Quick Surah Switcher Modal */}

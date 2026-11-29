@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -18,6 +18,11 @@ import {
   RECITERS,
 } from '@/constants/reciters';
 import { ZOOMED_FONT_SIZE } from '@/lib/storage';
+import {
+  deleteSurahOffline,
+  downloadSurahOffline,
+  isSurahCached,
+} from '@/utils/recitationAudio';
 import type {
   ReaderThemeMode,
   ReadingLayout,
@@ -50,6 +55,11 @@ interface ReaderSettingsSheetProps {
   onReciterChange: (id: string) => void;
   playbackSpeed: PlaybackSpeed;
   onPlaybackSpeedChange: (speed: PlaybackSpeed) => void;
+  currentSurah?: {
+    id: number;
+    name: string;
+    versesCount: number;
+  };
 }
 
 const THEME_PREVIEW_CARDS: {
@@ -87,10 +97,77 @@ export function ReaderSettingsSheet({
   onReciterChange,
   playbackSpeed,
   onPlaybackSpeedChange,
+  currentSurah,
 }: ReaderSettingsSheetProps) {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<SettingsTab>('display');
+  const [cachedByReciter, setCachedByReciter] = useState<
+    Record<string, boolean>
+  >({});
+  const [downloadingReciterId, setDownloadingReciterId] = useState<
+    string | null
+  >(null);
+  const [downloadProgress, setDownloadProgress] = useState<number>(0);
   const isZoomedIn = fontSize >= ZOOMED_FONT_SIZE;
+
+  const refreshCachedStatus = useCallback(async () => {
+    if (!currentSurah) return;
+    const entries = await Promise.all(
+      RECITERS.map(async (r) => {
+        const cached = await isSurahCached(
+          r.id,
+          currentSurah.id,
+          currentSurah.versesCount
+        );
+        return [r.id, cached] as const;
+      })
+    );
+    setCachedByReciter(Object.fromEntries(entries));
+  }, [currentSurah]);
+
+  useEffect(() => {
+    if (visible && activeTab === 'audio' && currentSurah) {
+      refreshCachedStatus();
+    }
+  }, [visible, activeTab, currentSurah, refreshCachedStatus]);
+
+  const handleDownloadReciter = useCallback(
+    async (targetReciterId: string) => {
+      if (!currentSurah || downloadingReciterId) return;
+      setDownloadingReciterId(targetReciterId);
+      setDownloadProgress(0);
+      try {
+        const ok = await downloadSurahOffline(
+          targetReciterId,
+          currentSurah.id,
+          currentSurah.versesCount,
+          (pct) => setDownloadProgress(pct)
+        );
+        if (ok) {
+          setCachedByReciter((prev) => ({ ...prev, [targetReciterId]: true }));
+        }
+      } catch {
+        // Ignore partial download failure; user can retry
+      } finally {
+        setDownloadingReciterId(null);
+        setDownloadProgress(0);
+      }
+    },
+    [currentSurah, downloadingReciterId]
+  );
+
+  const handleDeleteReciter = useCallback(
+    async (targetReciterId: string) => {
+      if (!currentSurah) return;
+      await deleteSurahOffline(
+        targetReciterId,
+        currentSurah.id,
+        currentSurah.versesCount
+      );
+      setCachedByReciter((prev) => ({ ...prev, [targetReciterId]: false }));
+    },
+    [currentSurah]
+  );
 
   return (
     <Modal
@@ -728,10 +805,11 @@ export function ReaderSettingsSheet({
 
                 {RECITERS.map((reciter) => {
                   const selected = reciterId === reciter.id;
+                  const isCached = Boolean(cachedByReciter[reciter.id]);
+                  const isDownloading = downloadingReciterId === reciter.id;
                   return (
-                    <Pressable
+                    <View
                       key={reciter.id}
-                      onPress={() => onReciterChange(reciter.id)}
                       style={[
                         styles.reciterCard,
                         {
@@ -742,37 +820,140 @@ export function ReaderSettingsSheet({
                         },
                       ]}
                     >
-                      <View style={styles.reciterTextWrap}>
-                        <Text
+                      <Pressable
+                        onPress={() => onReciterChange(reciter.id)}
+                        style={styles.reciterTopRow}
+                      >
+                        <View style={styles.reciterTextWrap}>
+                          <Text
+                            style={[
+                              styles.reciterName,
+                              {
+                                color: selected
+                                  ? theme.accent
+                                  : theme.textPrimary,
+                              },
+                            ]}
+                          >
+                            {reciter.name}
+                            {reciter.arabicName
+                              ? `  •  ${reciter.arabicName}`
+                              : ''}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.reciterStyle,
+                              { color: theme.textSecondary },
+                            ]}
+                          >
+                            {reciter.origin}
+                          </Text>
+                        </View>
+                        {selected && (
+                          <Ionicons
+                            name="checkmark"
+                            size={18}
+                            color={theme.accent}
+                          />
+                        )}
+                      </Pressable>
+
+                      {currentSurah && (
+                        <View
                           style={[
-                            styles.reciterName,
-                            {
-                              color: selected
-                                ? theme.accent
-                                : theme.textPrimary,
-                            },
+                            styles.reciterOfflineRow,
+                            { borderTopColor: theme.border },
                           ]}
                         >
-                          {reciter.name}
-                          {reciter.arabicName ? `  •  ${reciter.arabicName}` : ''}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.reciterStyle,
-                            { color: theme.textSecondary },
-                          ]}
-                        >
-                          {reciter.origin}
-                        </Text>
-                      </View>
-                      {selected && (
-                        <Ionicons
-                          name="checkmark"
-                          size={18}
-                          color={theme.accent}
-                        />
+                          {isDownloading ? (
+                            <View style={styles.offlineProgressWrap}>
+                              <View style={styles.offlineProgressHeader}>
+                                <Text
+                                  style={[
+                                    styles.offlineStatusText,
+                                    { color: theme.accent },
+                                  ]}
+                                >
+                                  Downloading {currentSurah.name}...{' '}
+                                  {downloadProgress}%
+                                </Text>
+                              </View>
+                              <View
+                                style={[
+                                  styles.offlineProgressTrack,
+                                  { backgroundColor: theme.border },
+                                ]}
+                              >
+                                <View
+                                  style={[
+                                    styles.offlineProgressFill,
+                                    {
+                                      backgroundColor: theme.accent,
+                                      width: `${downloadProgress}%`,
+                                    },
+                                  ]}
+                                />
+                              </View>
+                            </View>
+                          ) : isCached ? (
+                            <View style={styles.offlineActionsRow}>
+                              <View style={styles.offlineCachedBadge}>
+                                <Ionicons
+                                  name="checkmark-circle"
+                                  size={15}
+                                  color="#10B981"
+                                />
+                                <Text
+                                  style={[
+                                    styles.offlineStatusText,
+                                    { color: '#10B981' },
+                                  ]}
+                                >
+                                  Downloaded • Offline Ready
+                                </Text>
+                              </View>
+                              <Pressable
+                                onPress={() => handleDeleteReciter(reciter.id)}
+                                hitSlop={8}
+                                accessibilityLabel={`Remove offline audio for ${reciter.name}`}
+                                style={styles.offlineDeleteBtn}
+                              >
+                                <Ionicons
+                                  name="trash-outline"
+                                  size={16}
+                                  color={theme.textSecondary}
+                                />
+                              </Pressable>
+                            </View>
+                          ) : (
+                            <Pressable
+                              onPress={() => handleDownloadReciter(reciter.id)}
+                              disabled={Boolean(downloadingReciterId)}
+                              style={[
+                                styles.offlineDownloadBtn,
+                                {
+                                  opacity: downloadingReciterId ? 0.45 : 1,
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name="cloud-download-outline"
+                                size={15}
+                                color={theme.accent}
+                              />
+                              <Text
+                                style={[
+                                  styles.offlineStatusText,
+                                  { color: theme.accent },
+                                ]}
+                              >
+                                Download {currentSurah.name} for Offline
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
                       )}
-                    </Pressable>
+                    </View>
                   );
                 })}
               </>
@@ -959,13 +1140,60 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   reciterCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
+    gap: 10,
+  },
+  reciterTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  reciterOfflineRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 8,
+  },
+  offlineActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  offlineCachedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  offlineDownloadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 2,
+  },
+  offlineDeleteBtn: {
+    padding: 4,
+  },
+  offlineStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  offlineProgressWrap: {
+    gap: 6,
+  },
+  offlineProgressHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  offlineProgressTrack: {
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  offlineProgressFill: {
+    height: '100%',
+    borderRadius: 2,
   },
   reciterTextWrap: {
     flex: 1,
