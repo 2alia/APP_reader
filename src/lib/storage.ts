@@ -25,10 +25,14 @@ const KEYS = {
   KEEP_SCREEN_AWAKE: '@quran_reader/keep_screen_awake',
   RECITER_ID: '@quran_reader/reciter_id',
   PLAYBACK_SPEED: '@quran_reader/playback_speed',
+  PLAY_ENGLISH_TRANSLATION: '@quran_reader/play_english_translation',
+  AUDIO_LANGUAGE_MODE: '@quran_reader/audio_language_mode',
   LAST_READ: '@quran_reader/last_read',
   RECENTS: '@quran_reader/recents',
   BOOKMARKS: '@quran_bookmarks',
 } as const;
+
+export type AudioLanguageMode = 'arabic' | 'both' | 'english';
 
 export const NORMAL_FONT_SIZE = 34;
 export const ZOOMED_FONT_SIZE = 42;
@@ -45,6 +49,7 @@ export interface ReaderSettings {
   keepScreenAwake: boolean;
   reciterId: string;
   playbackSpeed: PlaybackSpeed;
+  audioLanguageMode: AudioLanguageMode;
 }
 
 export const DEFAULT_SETTINGS: ReaderSettings = {
@@ -58,6 +63,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   keepScreenAwake: true,
   reciterId: DEFAULT_RECITER_ID,
   playbackSpeed: 1,
+  audioLanguageMode: 'arabic',
 };
 
 export async function loadReaderSettings(): Promise<ReaderSettings> {
@@ -73,6 +79,8 @@ export async function loadReaderSettings(): Promise<ReaderSettings> {
       KEYS.KEEP_SCREEN_AWAKE,
       KEYS.RECITER_ID,
       KEYS.PLAYBACK_SPEED,
+      KEYS.PLAY_ENGLISH_TRANSLATION,
+      KEYS.AUDIO_LANGUAGE_MODE,
     ]);
     const map = Object.fromEntries(pairs);
 
@@ -122,6 +130,13 @@ export async function loadReaderSettings(): Promise<ReaderSettings> {
     const playbackSpeed: PlaybackSpeed = PLAYBACK_SPEEDS.includes(parsedSpeed)
       ? parsedSpeed
       : 1;
+    const rawLang = map[KEYS.AUDIO_LANGUAGE_MODE];
+    const audioLanguageMode: AudioLanguageMode =
+      rawLang === 'both' || rawLang === 'english' || rawLang === 'arabic'
+        ? rawLang
+        : map[KEYS.PLAY_ENGLISH_TRANSLATION] === 'true'
+          ? 'both'
+          : 'arabic';
 
     return {
       scriptMode,
@@ -134,6 +149,7 @@ export async function loadReaderSettings(): Promise<ReaderSettings> {
       keepScreenAwake,
       reciterId,
       playbackSpeed,
+      audioLanguageMode,
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -178,6 +194,12 @@ export async function saveReciterId(reciterId: string): Promise<void> {
 
 export async function savePlaybackSpeed(speed: PlaybackSpeed): Promise<void> {
   await AsyncStorage.setItem(KEYS.PLAYBACK_SPEED, String(speed));
+}
+
+export async function saveAudioLanguageMode(
+  mode: AudioLanguageMode
+): Promise<void> {
+  await AsyncStorage.setItem(KEYS.AUDIO_LANGUAGE_MODE, mode);
 }
 
 export async function loadLastRead(): Promise<LastReadPosition | null> {

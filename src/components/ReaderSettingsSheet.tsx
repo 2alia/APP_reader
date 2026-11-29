@@ -17,7 +17,7 @@ import {
   type PlaybackSpeed,
   RECITERS,
 } from '@/constants/reciters';
-import { ZOOMED_FONT_SIZE } from '@/lib/storage';
+import { type AudioLanguageMode, ZOOMED_FONT_SIZE } from '@/lib/storage';
 import type {
   ReaderThemeMode,
   ReadingLayout,
@@ -50,6 +50,8 @@ interface ReaderSettingsSheetProps {
   onReciterChange: (id: string) => void;
   playbackSpeed: PlaybackSpeed;
   onPlaybackSpeedChange: (speed: PlaybackSpeed) => void;
+  audioLanguageMode: AudioLanguageMode;
+  onAudioLanguageModeChange: (mode: AudioLanguageMode) => void;
 }
 
 const THEME_PREVIEW_CARDS: {
@@ -87,6 +89,8 @@ export function ReaderSettingsSheet({
   onReciterChange,
   playbackSpeed,
   onPlaybackSpeedChange,
+  audioLanguageMode,
+  onAudioLanguageModeChange,
 }: ReaderSettingsSheetProps) {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<SettingsTab>('display');
@@ -715,6 +719,54 @@ export function ReaderSettingsSheet({
                           ]}
                         >
                           {speed}x
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Text
+                  style={[styles.sectionLabel, { color: theme.textSecondary }]}
+                >
+                  PLAYBACK LANGUAGE
+                </Text>
+                <View
+                  style={[
+                    styles.segmentedRow,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  {(
+                    [
+                      { mode: 'arabic', label: 'Arabic Only' },
+                      { mode: 'both', label: 'Arabic + English' },
+                      { mode: 'english', label: 'English Only' },
+                    ] as const
+                  ).map((item) => {
+                    const active = audioLanguageMode === item.mode;
+                    return (
+                      <Pressable
+                        key={item.mode}
+                        onPress={() => onAudioLanguageModeChange(item.mode)}
+                        style={[
+                          styles.segmentItem,
+                          active && { backgroundColor: theme.accent },
+                        ]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.segmentItemText,
+                            {
+                              fontSize: 12,
+                              color: active ? '#FFFFFF' : theme.textSecondary,
+                            },
+                          ]}
+                        >
+                          {item.label}
                         </Text>
                       </Pressable>
                     );

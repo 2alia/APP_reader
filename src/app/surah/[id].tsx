@@ -38,7 +38,9 @@ import {
   getReciterById,
   type PlaybackSpeed,
 } from '@/constants/reciters';
+import { cleanTranslationText } from '@/utils/cleanTranslation';
 import {
+  getEnglishTranslationAudioUrl,
   getVerseAudioUrl,
   resolveBismillahAudioUrl,
   unlockWebAudio,
@@ -66,6 +68,8 @@ import {
   loadReaderSettings,
   NORMAL_FONT_SIZE,
   saveBookmarks,
+  type AudioLanguageMode,
+  saveAudioLanguageMode,
   saveFontSize,
   saveKeepScreenAwake,
   saveLastRead,
@@ -150,6 +154,9 @@ export default function SurahReaderScreen() {
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(
     DEFAULT_SETTINGS.playbackSpeed
   );
+  const [audioLanguageMode, setAudioLanguageMode] = useState<AudioLanguageMode>(
+    DEFAULT_SETTINGS.audioLanguageMode
+  );
 
   // Audio player state
   const [playerVisible, setPlayerVisible] = useState<boolean>(false);
@@ -159,6 +166,9 @@ export default function SurahReaderScreen() {
   const [playingBismillahForSurah, setPlayingBismillahForSurah] = useState<
     number | null
   >(null);
+  const [playbackPhase, setPlaybackPhase] = useState<'arabic' | 'translation'>(
+    'arabic'
+  );
   const audioRequestIdRef = useRef<number>(0);
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
 
@@ -264,6 +274,9 @@ export default function SurahReaderScreen() {
   reciterIdRef.current = reciterId;
   const playbackSpeedRef = useRef<PlaybackSpeed>(playbackSpeed);
   playbackSpeedRef.current = playbackSpeed;
+  const audioLanguageModeRef = useRef<AudioLanguageMode>(audioLanguageMode);
+  audioLanguageModeRef.current = audioLanguageMode;
+  const playbackPhaseRef = useRef<'arabic' | 'translation'>('arabic');
   const readingLayoutRef = useRef<ReadingLayout>(readingLayout);
   readingLayoutRef.current = readingLayout;
   const currentPageNumRef = useRef<number>(currentPageNum);
@@ -301,6 +314,7 @@ export default function SurahReaderScreen() {
       setKeepScreenAwake(saved.keepScreenAwake);
       setReciterId(saved.reciterId);
       setPlaybackSpeed(saved.playbackSpeed);
+      setAudioLanguageMode(saved.audioLanguageMode);
       setBookmarks(savedBookmarks);
       setSettingsLoaded(true);
     })();
@@ -575,6 +589,8 @@ export default function SurahReaderScreen() {
       const requestId = ++activePlaybackTokenRef.current;
       audioRequestIdRef.current = requestId;
       isAdvancingRef.current = true;
+      playbackPhaseRef.current = 'arabic';
+      setPlaybackPhase('arabic');
       setPlayerVisible(true);
       setPlayingBismillahForSurah(nextSurahId);
       setPlayingSurahId(nextSurahId);
@@ -624,6 +640,10 @@ export default function SurahReaderScreen() {
       const requestId = ++activePlaybackTokenRef.current;
       audioRequestIdRef.current = requestId;
       isAdvancingRef.current = shouldPlay;
+      const isEnglishOnly = audioLanguageModeRef.current === 'english';
+      const nextPhase = isEnglishOnly ? 'translation' : 'arabic';
+      playbackPhaseRef.current = nextPhase;
+      setPlaybackPhase(nextPhase);
       setPlayingBismillahForSurah(null);
       setPlayerVisible(true);
       setPlayingSurahId(targetSurahId);
@@ -675,11 +695,9 @@ export default function SurahReaderScreen() {
         }
       }
 
-      const uri = getVerseAudioUrl(
-        reciterIdRef.current,
-        targetSurahId,
-        clampedVerse
-      );
+      const uri = isEnglishOnly
+        ? getEnglishTranslationAudioUrl(targetSurahId, clampedVerse)
+        : getVerseAudioUrl(reciterIdRef.current, targetSurahId, clampedVerse);
       player.pause();
       player.replace({ uri });
       player.setPlaybackRate(playbackSpeedRef.current);
@@ -690,6 +708,26 @@ export default function SurahReaderScreen() {
     [lockJumpFor, progressAnim, player]
   );
 
+  const playEnglishTranslationForVerse = useCallback(
+    (targetSurahId: number, targetVerseNumber: number) => {
+      const requestId = ++activePlaybackTokenRef.current;
+      audioRequestIdRef.current = requestId;
+      isAdvancingRef.current = true;
+      playbackPhaseRef.current = 'translation';
+      setPlaybackPhase('translation');
+
+      const uri = getEnglishTranslationAudioUrl(
+        targetSurahId,
+        targetVerseNumber
+      );
+      player.pause();
+      player.replace({ uri });
+      player.setPlaybackRate(playbackSpeedRef.current);
+      player.play();
+    },
+    [player]
+  );
+
   // Reset advancing guard only once the new track is loaded and actively playing
   useEffect(() => {
     if (status.isLoaded && status.playing) {
@@ -697,7 +735,7 @@ export default function SurahReaderScreen() {
     }
   }, [status.isLoaded, status.playing]);
 
-  // Auto-advance (with 120ms breathing pause + Surah-to-Surah progression) or repeat
+  // Auto-advance (with 120ms breathing pause + optional English translation + Surah-to-Surah progression) or repeat
   useEffect(() => {
     if (!status.didJustFinish || !playerVisible || isAdvancingRef.current) {
       return;
@@ -719,11 +757,22 @@ export default function SurahReaderScreen() {
       return;
     }
 
+    if (
+      audioLanguageModeRef.current === 'both' &&
+      playbackPhaseRef.current === 'arabic'
+    ) {
+      autoAdvanceTimerRef.current = setTimeout(() => {
+        autoAdvanceTimerRef.current = null;
+        playEnglishTranslationForVerse(playingSurahId, playingVerse);
+      }, 120);
+      return;
+    }
+
     if (repeatVerseRef.current) {
-      activePlaybackTokenRef.current += 1;
-      player.seekTo(0);
-      player.setPlaybackRate(playbackSpeedRef.current);
-      player.play();
+      autoAdvanceTimerRef.current = setTimeout(() => {
+        autoAdvanceTimerRef.current = null;
+        playVerse(playingSurahId, playingVerse, true);
+      }, 120);
       return;
     }
 
@@ -743,7 +792,11 @@ export default function SurahReaderScreen() {
       const nextSurahId = playingSurahId + 1;
       autoAdvanceTimerRef.current = setTimeout(() => {
         autoAdvanceTimerRef.current = null;
-        if (nextSurahId !== 1 && nextSurahId !== 9) {
+        if (
+          nextSurahId !== 1 &&
+          nextSurahId !== 9 &&
+          audioLanguageModeRef.current !== 'english'
+        ) {
           playBismillahPreRoll(nextSurahId);
         } else {
           playVerse(nextSurahId, 1, true);
@@ -752,6 +805,8 @@ export default function SurahReaderScreen() {
     } else {
       // Finished Surah 114 (An-Nas) -> reset cleanly to idle
       isAdvancingRef.current = false;
+      playbackPhaseRef.current = 'arabic';
+      setPlaybackPhase('arabic');
       player.pause();
       setPlayerVisible(false);
     }
@@ -764,6 +819,7 @@ export default function SurahReaderScreen() {
     player,
     playVerse,
     playBismillahPreRoll,
+    playEnglishTranslationForVerse,
   ]);
 
   const handleTogglePlayPause = useCallback(() => {
@@ -824,7 +880,10 @@ export default function SurahReaderScreen() {
     }
 
     const shouldPlayBismillah =
-      isAtStartOfSurah && targetSurahId !== 1 && targetSurahId !== 9;
+      isAtStartOfSurah &&
+      targetSurahId !== 1 &&
+      targetSurahId !== 9 &&
+      audioLanguageModeRef.current !== 'english';
 
     const isAlreadyPlayingThisTarget = shouldPlayBismillah
       ? playerVisible &&
@@ -982,6 +1041,8 @@ export default function SurahReaderScreen() {
     activePlaybackTokenRef.current = nextToken;
     audioRequestIdRef.current = nextToken;
     isAdvancingRef.current = false;
+    playbackPhaseRef.current = 'arabic';
+    setPlaybackPhase('arabic');
     setPlayingBismillahForSurah(null);
     player.pause();
     setPlayerVisible(false);
@@ -1009,6 +1070,32 @@ export default function SurahReaderScreen() {
       }
     },
     [playerVisible, player]
+  );
+
+  const handleAudioLanguageModeChange = useCallback(
+    (mode: AudioLanguageMode) => {
+      setAudioLanguageMode(mode);
+      audioLanguageModeRef.current = mode;
+      saveAudioLanguageMode(mode);
+      if (playerVisible) {
+        if (mode === 'english' && playbackPhaseRef.current === 'arabic') {
+          playEnglishTranslationForVerse(playingSurahId, playingVerse);
+        } else if (
+          mode === 'arabic' &&
+          playbackPhaseRef.current === 'translation'
+        ) {
+          playVerse(playingSurahId, playingVerse, isPlaying);
+        }
+      }
+    },
+    [
+      playerVisible,
+      playingSurahId,
+      playingVerse,
+      isPlaying,
+      playEnglishTranslationForVerse,
+      playVerse,
+    ]
   );
 
   const handleMushafPageChange = useCallback(
@@ -2041,7 +2128,7 @@ export default function SurahReaderScreen() {
                   { color: theme.translationColor },
                 ]}
               >
-                {item.translation_en}
+                {cleanTranslationText(item.translation_en)}
               </Text>
             )}
           </View>
@@ -2336,7 +2423,9 @@ export default function SurahReaderScreen() {
                   {(getSurahById(playingSurahId) ?? surah).name_simple}{' '}
                   {playingBismillahForSurah !== null
                     ? '• Bismillah'
-                    : `${playingSurahId}:${playingVerse}`}
+                    : playbackPhase === 'translation'
+                      ? `${playingSurahId}:${playingVerse} • English`
+                      : `${playingSurahId}:${playingVerse}`}
                 </Text>
                 <Text
                   numberOfLines={1}
@@ -2345,7 +2434,9 @@ export default function SurahReaderScreen() {
                     { color: theme.textSecondary },
                   ]}
                 >
-                  {getReciterById(reciterId).name}
+                  {playbackPhase === 'translation'
+                    ? 'Ibrahim Walk • Sahih International'
+                    : getReciterById(reciterId).name}
                 </Text>
               </View>
             </View>
@@ -2477,6 +2568,8 @@ export default function SurahReaderScreen() {
         onReciterChange={handleReciterChange}
         playbackSpeed={playbackSpeed}
         onPlaybackSpeedChange={handlePlaybackSpeedChange}
+        audioLanguageMode={audioLanguageMode}
+        onAudioLanguageModeChange={handleAudioLanguageModeChange}
       />
 
       {/* Quick Surah Switcher Modal */}

@@ -25,6 +25,7 @@ import {
   type ReaderSettings,
   saveBookmarks,
   saveFontSize,
+  saveAudioLanguageMode,
   saveKeepScreenAwake,
   savePlaybackSpeed,
   saveReadingLayout,
@@ -133,6 +134,14 @@ export default function SurahIndexScreen() {
     setSettings((prev) => ({ ...prev, playbackSpeed: speed }));
     savePlaybackSpeed(speed);
   }, []);
+
+  const handleAudioLanguageModeChange = useCallback(
+    (mode: 'arabic' | 'both' | 'english') => {
+      setSettings((prev) => ({ ...prev, audioLanguageMode: mode }));
+      saveAudioLanguageMode(mode);
+    },
+    []
+  );
 
   const filteredSurahs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -531,6 +540,8 @@ export default function SurahIndexScreen() {
         onReciterChange={handleReciterChange}
         playbackSpeed={settings.playbackSpeed}
         onPlaybackSpeedChange={handlePlaybackSpeedChange}
+        audioLanguageMode={settings.audioLanguageMode}
+        onAudioLanguageModeChange={handleAudioLanguageModeChange}
       />
     </SafeAreaView>
   );
