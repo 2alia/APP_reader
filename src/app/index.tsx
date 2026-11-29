@@ -36,8 +36,6 @@ import {
   saveShowTransliteration,
   saveTajweedEnabled,
   saveThemeMode,
-  saveTranslationLanguage,
-  type TranslationLanguage,
   ZOOMED_FONT_SIZE,
 } from '@/lib/storage';
 import type {
@@ -122,14 +120,6 @@ export default function SurahIndexScreen() {
     setSettings((prev) => ({ ...prev, showTranslation: enabled }));
     saveShowTranslation(enabled);
   }, []);
-
-  const handleTranslationLanguageChange = useCallback(
-    (lang: TranslationLanguage) => {
-      setSettings((prev) => ({ ...prev, translationLanguage: lang }));
-      saveTranslationLanguage(lang);
-    },
-    []
-  );
 
   const handleTajweedEnabledChange = useCallback((enabled: boolean) => {
     setSettings((prev) => ({ ...prev, tajweedEnabled: enabled }));
@@ -545,8 +535,6 @@ export default function SurahIndexScreen() {
         onShowTransliterationChange={handleShowTransliterationChange}
         showTranslation={settings.showTranslation}
         onShowTranslationChange={handleShowTranslationChange}
-        translationLanguage={settings.translationLanguage}
-        onTranslationLanguageChange={handleTranslationLanguageChange}
         tajweedEnabled={settings.tajweedEnabled}
         onTajweedEnabledChange={handleTajweedEnabledChange}
         reciterId={settings.reciterId}

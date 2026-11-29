@@ -672,7 +672,7 @@ export function ReaderSettingsSheet({
                         { color: theme.textSecondary },
                       ]}
                     >
-                      Sahih International &amp; Fateh Muhammad Jalandhry
+                      Sahih International
                     </Text>
                   </View>
                   <Switch
