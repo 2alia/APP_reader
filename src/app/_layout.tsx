@@ -12,6 +12,8 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     UthmaniHafs: require('@/assets/fonts/AmiriQuran-Regular.ttf'),
     IndoPak: require('@/assets/fonts/Noorehuda.ttf'),
+    Ionicons: require('../../assets/fonts/Ionicons.ttf'),
+    ionicons: require('../../assets/fonts/Ionicons.ttf'),
   });
 
   useEffect(() => {
