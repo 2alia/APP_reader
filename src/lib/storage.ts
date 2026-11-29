@@ -34,7 +34,7 @@ const KEYS = {
 } as const;
 
 export type AudioLanguageMode = 'arabic' | 'english' | 'urdu';
-export type TranslationLanguage = 'english' | 'urdu' | 'both';
+export type TranslationLanguage = 'english' | 'urdu';
 
 export const NORMAL_FONT_SIZE = 34;
 export const ZOOMED_FONT_SIZE = 42;
@@ -107,9 +107,7 @@ export async function loadReaderSettings(): Promise<ReaderSettings> {
     const showTranslation = map[KEYS.SHOW_TRANSLATION] === 'true';
     const rawTransLang = map[KEYS.TRANSLATION_LANGUAGE];
     const translationLanguage: TranslationLanguage =
-      rawTransLang === 'urdu' || rawTransLang === 'both'
-        ? rawTransLang
-        : 'english';
+      rawTransLang === 'urdu' || rawTransLang === 'both' ? 'urdu' : 'english';
     const tajweedEnabled = map[KEYS.TAJWEED_ENABLED] === 'true';
     const rawKeepAwake = map[KEYS.KEEP_SCREEN_AWAKE];
     const keepScreenAwake =

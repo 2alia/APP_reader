@@ -151,6 +151,7 @@ export default function SurahReaderScreen() {
     Record<number, string>
   >({});
   const [urduLoading, setUrduLoading] = useState<boolean>(false);
+  const [urduError, setUrduError] = useState<boolean>(false);
   const [tajweedEnabled, setTajweedEnabled] = useState<boolean>(
     DEFAULT_SETTINGS.tajweedEnabled
   );
@@ -334,19 +335,25 @@ export default function SurahReaderScreen() {
   }, [initialModeParam]);
 
   useEffect(() => {
-    if (
-      !showTranslation ||
-      (translationLanguage !== 'urdu' && translationLanguage !== 'both')
-    ) {
+    if (!showTranslation || translationLanguage !== 'urdu') {
       return;
     }
     let active = true;
     setUrduTranslations({});
+    setUrduError(false);
     setUrduLoading(true);
     getUrduSurahTranslation(surahId)
       .then((map) => {
         if (!active) return;
-        setUrduTranslations(map);
+        if (map && Object.keys(map).length > 0) {
+          setUrduTranslations(map);
+          setUrduError(false);
+        } else {
+          setUrduError(true);
+        }
+      })
+      .catch(() => {
+        if (active) setUrduError(true);
       })
       .finally(() => {
         if (active) setUrduLoading(false);
@@ -2117,9 +2124,7 @@ export default function SurahReaderScreen() {
 
         {(showTransliteration && Boolean(item.transliteration)) ||
         (showTranslation &&
-          (Boolean(item.translation_en) ||
-            translationLanguage === 'urdu' ||
-            translationLanguage === 'both')) ? (
+          (translationLanguage === 'urdu' || Boolean(item.translation_en))) ? (
           <View
             style={[
               styles.studyAidGroup,
@@ -2153,8 +2158,7 @@ export default function SurahReaderScreen() {
               )}
 
             {showTranslation &&
-              (translationLanguage === 'english' ||
-                translationLanguage === 'both') &&
+              translationLanguage === 'english' &&
               Boolean(item.translation_en) && (
                 <Text
                   selectable
@@ -2168,23 +2172,18 @@ export default function SurahReaderScreen() {
               )}
 
             {showTranslation &&
-              translationLanguage === 'both' &&
-              Boolean(item.translation_en) &&
-              (Boolean(urduTranslations[item.verse_number]) || urduLoading) && (
-                <View
-                  style={[
-                    styles.studyDivider,
-                    { backgroundColor: theme.studyDivider },
-                  ]}
-                />
-              )}
-
-            {showTranslation &&
-              (translationLanguage === 'urdu' ||
-                translationLanguage === 'both') &&
-              (urduLoading && !urduTranslations[item.verse_number] ? (
+              translationLanguage === 'urdu' &&
+              (urduLoading ? (
                 <View style={styles.urduLoadingRow}>
                   <ActivityIndicator size="small" color={theme.accent} />
+                  <Text
+                    style={[
+                      styles.urduStatusText,
+                      { color: theme.textSecondary },
+                    ]}
+                  >
+                    Loading Urdu translation...
+                  </Text>
                 </View>
               ) : urduTranslations[item.verse_number] ? (
                 <Text
@@ -2195,6 +2194,15 @@ export default function SurahReaderScreen() {
                   ]}
                 >
                   {urduTranslations[item.verse_number]}
+                </Text>
+              ) : urduError ? (
+                <Text
+                  style={[
+                    styles.urduStatusText,
+                    { color: theme.textSecondary },
+                  ]}
+                >
+                  Unable to load Urdu translation — check connection
                 </Text>
               ) : null)}
           </View>
@@ -2387,6 +2395,7 @@ export default function SurahReaderScreen() {
                     translationLanguage,
                     urduTranslations,
                     urduLoading,
+                    urduError,
                   }}
                   keyExtractor={(item) => item.verse_key}
                   renderItem={renderVerseItem}
@@ -3150,8 +3159,15 @@ const styles = StyleSheet.create({
     opacity: 0.9,
   },
   urduLoadingRow: {
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
     paddingVertical: 4,
+  },
+  urduStatusText: {
+    fontSize: 13,
+    fontWeight: '500',
   },
   prevPillWrap: {
     paddingHorizontal: 16,

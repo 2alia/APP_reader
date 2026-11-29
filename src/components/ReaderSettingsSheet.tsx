@@ -709,7 +709,6 @@ export function ReaderSettingsSheet({
                     [
                       { lang: 'english', label: 'English' },
                       { lang: 'urdu', label: 'Urdu (اردو)' },
-                      { lang: 'both', label: 'English + Urdu' },
                     ] as const
                   ).map((item) => {
                     const active = translationLanguage === item.lang;
